@@ -12,6 +12,7 @@ const os = require('os');
 const https = require('https');
 const http = require('http');
 const zlib = require('zlib');
+const { pipeline } = require('stream');
 const { execFileSync } = require('child_process');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -123,62 +124,95 @@ function purgeCorruptFile(filePath) {
 function downloadAndDecompress(url, destPath) {
   return new Promise((resolve, reject) => {
     const tempPath = `${destPath}.tmp_${Date.now()}`;
-    const client = url.startsWith('https') ? https : http;
+    const initialIsGz = url.toLowerCase().includes('.gz');
 
     function handleRequest(reqUrl, redirectCount = 0) {
-      if (redirectCount > 5) {
+      if (redirectCount > 10) {
         return reject(new Error('Too many redirects while downloading FFmpeg.'));
       }
 
-      const req = client.get(reqUrl, (res) => {
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(reqUrl);
+      } catch (err) {
+        return reject(new Error(`Invalid URL: ${reqUrl}`));
+      }
+
+      const client = parsedUrl.protocol === 'http:' ? http : https;
+
+      const req = client.get(parsedUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SceneFlow-FFmpeg/1.0',
+          'Accept': '*/*'
+        }
+      }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          return handleRequest(res.headers.location, redirectCount + 1);
+          const nextUrl = new URL(res.headers.location, reqUrl).href;
+          res.resume();
+          return handleRequest(nextUrl, redirectCount + 1);
         }
 
         if (res.statusCode !== 200) {
+          res.resume();
           return reject(new Error(`Download failed with HTTP ${res.statusCode}`));
         }
 
         const outStream = fs.createWriteStream(tempPath);
-        const isGz = reqUrl.endsWith('.gz') || (res.headers['content-type'] && res.headers['content-type'].includes('gzip'));
+        const cdHeader = res.headers['content-disposition'] || '';
+        const ctHeader = res.headers['content-type'] || '';
+        const isGz = initialIsGz ||
+                     reqUrl.toLowerCase().includes('.gz') ||
+                     parsedUrl.pathname.toLowerCase().endsWith('.gz') ||
+                     cdHeader.toLowerCase().includes('.gz') ||
+                     ctHeader.toLowerCase().includes('gzip');
+
         const gunzip = zlib.createGunzip();
 
         let receivedBytes = 0;
+        let lastReport = Date.now();
         res.on('data', chunk => {
           receivedBytes += chunk.length;
+          const now = Date.now();
+          if (now - lastReport > 2000) {
+            lastReport = now;
+            const mb = (receivedBytes / (1024 * 1024)).toFixed(1);
+            process.stdout.write(`\r[FFmpeg] Downloading: ${mb} MB received...`);
+          }
         });
 
-        const streamPipeline = isGz ? res.pipe(gunzip).pipe(outStream) : res.pipe(outStream);
+        const streams = isGz
+          ? [res, gunzip, outStream]
+          : [res, outStream];
 
-        streamPipeline.on('finish', () => {
-          outStream.close(() => {
-            try {
-              const stat = fs.statSync(tempPath);
-              if (stat.size < 5000000) { // FFmpeg should be at least 5MB
-                try { fs.unlinkSync(tempPath); } catch {}
-                return reject(new Error(`Downloaded file too small (${stat.size} bytes). Download incomplete.`));
-              }
+        pipeline(...streams, (err) => {
+          if (err) {
+            try { outStream.close(); } catch {}
+            try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+            return reject(err);
+          }
 
-              // Make executable
-              try { fs.chmodSync(tempPath, 0o755); } catch {}
+          process.stdout.write(`\r[FFmpeg] Download complete (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB). Finalizing...\n`);
 
-              // Atomic replace
-              if (fs.existsSync(destPath)) {
-                try { fs.unlinkSync(destPath); } catch {}
-              }
-              fs.renameSync(tempPath, destPath);
-              resolve(destPath);
-            } catch (err) {
-              try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
-              reject(err);
+          try {
+            const stat = fs.statSync(tempPath);
+            if (stat.size < 5000000) { // FFmpeg should be at least 5MB
+              try { fs.unlinkSync(tempPath); } catch {}
+              return reject(new Error(`Downloaded file too small (${stat.size} bytes). Download incomplete.`));
             }
-          });
-        });
 
-        streamPipeline.on('error', (err) => {
-          try { outStream.close(); } catch {}
-          try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
-          reject(err);
+            // Make executable
+            try { fs.chmodSync(tempPath, 0o755); } catch {}
+
+            // Atomic replace
+            if (fs.existsSync(destPath)) {
+              try { fs.unlinkSync(destPath); } catch {}
+            }
+            fs.renameSync(tempPath, destPath);
+            resolve(destPath);
+          } catch (statErr) {
+            try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+            reject(statErr);
+          }
         });
       });
 
@@ -186,9 +220,10 @@ function downloadAndDecompress(url, destPath) {
         try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
         reject(err);
       });
-      req.setTimeout(60000, () => {
+      req.setTimeout(120000, () => {
         req.destroy();
-        reject(new Error('Download timed out after 60 seconds.'));
+        try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+        reject(new Error('Download timed out after 120 seconds.'));
       });
     }
 
@@ -203,6 +238,17 @@ async function repairFfmpeg() {
   // Purge known corrupt locations first
   purgeCorruptFile(STATIC_EXE_PATH);
   purgeCorruptFile(LOCAL_BIN_PATH);
+
+  // If local bin already has a working copy, sync to static path
+  if (!testFfmpegExecutable(STATIC_EXE_PATH) && testFfmpegExecutable(LOCAL_BIN_PATH)) {
+    try {
+      if (!fs.existsSync(STATIC_DIR)) fs.mkdirSync(STATIC_DIR, { recursive: true });
+      fs.copyFileSync(LOCAL_BIN_PATH, STATIC_EXE_PATH);
+      if (testFfmpegExecutable(STATIC_EXE_PATH)) {
+        return STATIC_EXE_PATH;
+      }
+    } catch {}
+  }
 
   // Check if system has a working alternative before downloading
   const working = findWorkingFfmpeg();
@@ -240,6 +286,12 @@ async function repairFfmpeg() {
 
   if (testFfmpegExecutable(destPath)) {
     console.log(`[FFmpeg] Verified and ready at ${destPath}`);
+    // Also store a backup copy in LOCAL_BIN_PATH
+    try {
+      if (destPath !== LOCAL_BIN_PATH) {
+        fs.copyFileSync(destPath, LOCAL_BIN_PATH);
+      }
+    } catch {}
     return destPath;
   }
 
@@ -253,6 +305,14 @@ async function verifyFfmpeg(autoRepair = false) {
   // Clean corrupt files first
   purgeCorruptFile(STATIC_EXE_PATH);
   purgeCorruptFile(LOCAL_BIN_PATH);
+
+  // If local backup exists, sync to node_modules
+  if (!testFfmpegExecutable(STATIC_EXE_PATH) && testFfmpegExecutable(LOCAL_BIN_PATH)) {
+    try {
+      if (!fs.existsSync(STATIC_DIR)) fs.mkdirSync(STATIC_DIR, { recursive: true });
+      fs.copyFileSync(LOCAL_BIN_PATH, STATIC_EXE_PATH);
+    } catch {}
+  }
 
   const existing = findWorkingFfmpeg();
   if (existing) {

@@ -9,6 +9,7 @@ data/splitter_projects/
 !data/.gitkeep
 *.log
 *.mp4
+*.exe
 test/render_output/
 test/compare_new/
 test/compare_old/
