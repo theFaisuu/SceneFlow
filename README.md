@@ -1,6 +1,6 @@
 # SceneFlow
 
-End-to-end AI video production pipeline: **Voice → Timing → Prompts → Images → Studio**.
+End-to-end AI video production pipeline: **Voice → Timing → Prompts → Images → Videos → Studio**.
 
 ## Workflow
 
@@ -8,7 +8,8 @@ End-to-end AI video production pipeline: **Voice → Timing → Prompts → Imag
 2. **Timing** (`/timing`): Transcribe voiceovers and split scripts into timed caption blocks (`(m:ss)` and `0_00—0_03.png`).
 3. **Prompts** (`/prompts`): Generate styled storyboard image prompts from timestamps using Groq and visual Skills.
 4. **Images** (`/images`): Bulk-generate images cleanly from timestamped prompts and load them into Studio.
-5. **Studio** (`/studio`): Preview 16:9 canvas, captions, waveforms, timeline clips, and export the final MP4.
+5. **Videos** (`/videos`): Generate video clips from prompts with Google Flow Video Batcher.
+6. **Studio** (`/studio`): Preview 16:9 canvas, captions, waveforms, timeline clips, and export the final MP4.
 
 ## 1-Click Quick Start (Windows)
 

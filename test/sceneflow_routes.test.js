@@ -124,7 +124,7 @@ test('Express server redirects every old URL to its new SceneFlow URL and serves
       assert.equal(res.headers.get('location'), expectedTarget, `${oldUrl} should redirect to ${expectedTarget}`);
     }
 
-    for (const route of ['/', '/voice', '/timing', '/prompts', '/images', '/video', '/studio']) {
+    for (const route of ['/', '/voice', '/timing', '/prompts', '/images', '/video', '/videos', '/studio']) {
       const res = await fetch(`${base}${route}`, { redirect: 'manual' });
       assert.equal(res.status, 200, `${route} should serve HTTP 200`);
       const text = await res.text();
