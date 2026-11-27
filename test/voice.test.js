@@ -373,3 +373,55 @@ test('custom voices cookie storage saves, retrieves, and removes named custom vo
     delete global.window;
   }
 });
+
+test('routes_voice: formatFetchError formats DNS, timeout, socket reset, and nested cause errors', () => {
+  const { formatFetchError } = require('../src/routes_voice');
+
+  // DNS error
+  const dnsErr = new TypeError('fetch failed');
+  dnsErr.cause = { code: 'ENOTFOUND', hostname: 'api.fish.audio' };
+  assert.ok(formatFetchError(dnsErr).includes('DNS resolution failed for api.fish.audio'));
+
+  // Timeout error
+  const timeoutErr = new Error('The operation was aborted due to timeout');
+  timeoutErr.name = 'TimeoutError';
+  assert.ok(formatFetchError(timeoutErr).includes('Connection to Fish Audio timed out'));
+
+  // Socket reset error
+  const resetErr = new TypeError('fetch failed');
+  resetErr.cause = { code: 'ECONNRESET', message: 'other side closed' };
+  assert.ok(formatFetchError(resetErr).includes('Connection to Fish Audio was abruptly closed or reset'));
+
+  // Connection refused
+  const refErr = new TypeError('fetch failed');
+  refErr.cause = { code: 'ECONNREFUSED' };
+  assert.ok(formatFetchError(refErr).includes('Connection refused by Fish Audio'));
+
+  // Plain error
+  assert.equal(formatFetchError(new Error('Simple error')), 'Simple error');
+});
+
+test('routes_voice: fetchWithRetry retries transient network errors and surfaces clear diagnostic messages', async () => {
+  const { fetchWithRetry } = require('../src/routes_voice');
+  const realFetch = global.fetch;
+
+  try {
+    let callCount = 0;
+    // Mock failing twice then succeeding
+    global.fetch = async () => {
+      callCount++;
+      if (callCount < 3) {
+        const transient = new TypeError('fetch failed');
+        transient.cause = { code: 'ECONNRESET', message: 'socket hung up' };
+        throw transient;
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const res = await fetchWithRetry('https://api.fish.audio/v1/tts', {}, 2, 10);
+    assert.equal(res.status, 200);
+    assert.equal(callCount, 3);
+  } finally {
+    global.fetch = realFetch;
+  }
+});

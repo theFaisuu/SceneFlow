@@ -620,6 +620,10 @@ function initSynthesizer() {
     const temperature = parseFloat($('vo-temp-slider')?.value || '0.7');
     const topP = parseFloat($('vo-topp-slider')?.value || '0.8');
 
+    const errorBanner = $('vo-synth-error');
+    const errorMsg = $('vo-synth-error-msg');
+    if (errorBanner) errorBanner.classList.add('hidden');
+
     synthBtn.disabled = true;
     if (synthSpinner) synthSpinner.classList.remove('hidden');
     if (synthIcon) synthIcon.classList.add('hidden');
@@ -645,6 +649,10 @@ function initSynthesizer() {
       currentGeneratedAudio = result;
       loadAudioIntoPlayer(result);
     } catch (err) {
+      if (errorBanner && errorMsg) {
+        errorMsg.textContent = err.message || 'TTS Generation failed. Please check connection and try again.';
+        errorBanner.classList.remove('hidden');
+      }
       alert(`Synthesis Error: ${err.message}`);
     } finally {
       synthBtn.disabled = false;

@@ -74,23 +74,28 @@ export async function synthesizeSpeech({
     throw new Error('Please enter text to synthesize.');
   }
 
-  const res = await fetch('/api/voice/tts', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      apiKey: apiKey.trim(),
-      text: text.trim(),
-      voiceId: String(voiceId || '').trim(),
-      model: String(model || 's2.1-pro-free').trim() || 's2.1-pro-free',
-      format: format || 'mp3',
-      speed: Number(speed) || 1.0,
-      volume: Number(volume) || 0.0,
-      temperature: Number(temperature),
-      top_p: Number(topP)
-    })
-  });
+  let res;
+  try {
+    res = await fetch('/api/voice/tts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        apiKey: apiKey.trim(),
+        text: text.trim(),
+        voiceId: String(voiceId || '').trim(),
+        model: String(model || 's2.1-pro-free').trim() || 's2.1-pro-free',
+        format: format || 'mp3',
+        speed: Number(speed) || 1.0,
+        volume: Number(volume) || 0.0,
+        temperature: Number(temperature),
+        top_p: Number(topP)
+      })
+    });
+  } catch (netErr) {
+    throw new Error(`Unable to reach SceneFlow local server: ${netErr.message || 'connection failed'}. Please make sure the server is running.`);
+  }
 
   if (!res.ok) {
     let errorMsg = `Synthesis failed (${res.status})`;
