@@ -1812,9 +1812,57 @@ function downloadFile(filename, content, mimeType = 'text/plain') {
   URL.revokeObjectURL(url);
 }
 
+export const GEMINI_PROMPT_STUDIO_URL = 'https://share.gemini.google/r7zlw6TQR2vO';
+
+function initGeminiPromptStudioUI() {
+  const copyLinkBtn = $('pr-btn-copy-gemini-link');
+  const copyLinkLabel = $('pr-copy-gemini-link-label');
+  const toggleGuideBtn = $('pr-btn-toggle-skill-guide');
+  const guideBody = $('pr-skill-guide-body');
+  const guideChevron = $('pr-skill-guide-chevron');
+  const copyPromptBtn = $('pr-btn-copy-skill-prompt');
+  const copyPromptLabel = $('pr-copy-skill-prompt-label');
+  const skillPromptText = $('pr-skill-prompt-text');
+  const toggleLegacyBtn = $('pr-btn-toggle-legacy');
+  const legacyTool = $('pr-legacy-tool');
+
+  if (copyLinkBtn && copyLinkLabel) {
+    copyLinkBtn.onclick = () => {
+      copyToClipboard(GEMINI_PROMPT_STUDIO_URL);
+      copyLinkLabel.textContent = 'Copied!';
+      setTimeout(() => { copyLinkLabel.textContent = 'Copy link'; }, 2000);
+    };
+  }
+
+  if (toggleGuideBtn && guideBody) {
+    toggleGuideBtn.onclick = () => {
+      const isHidden = guideBody.classList.toggle('hidden');
+      if (guideChevron) {
+        guideChevron.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
+      }
+    };
+  }
+
+  if (copyPromptBtn && skillPromptText && copyPromptLabel) {
+    copyPromptBtn.onclick = () => {
+      copyToClipboard(skillPromptText.textContent.trim());
+      copyPromptLabel.textContent = 'Copied!';
+      setTimeout(() => { copyPromptLabel.textContent = 'Copy Prompt'; }, 2000);
+    };
+  }
+
+  if (toggleLegacyBtn && legacyTool) {
+    toggleLegacyBtn.onclick = () => {
+      const isHidden = legacyTool.classList.toggle('hidden');
+      toggleLegacyBtn.textContent = isHidden ? 'Need the legacy generator? Click to show' : 'Hide legacy generator';
+    };
+  }
+}
+
 // ── 7. Main Entry Point ─────────────────────────────────────────────────────
 
 export function initPromptsUI() {
+  initGeminiPromptStudioUI();
   initApiKeyUI();
   initSkillsUI();
   initSkillModalListeners();

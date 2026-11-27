@@ -6,8 +6,8 @@ End-to-end AI video production pipeline: **Voice → Timing → Prompts → Imag
 
 1. **Voice** (`/voice`): Generate neural voiceovers with Fish Audio (`s2.1-pro-free` default) and saved Voice IDs.
 2. **Timing** (`/timing`): Transcribe voiceovers and split scripts into timed caption blocks (`(m:ss)` and `0_00—0_03.png`).
-3. **Prompts** (`/prompts`): Generate styled storyboard image prompts from timestamps using Groq and visual Skills.
-4. **Images** (`/images`): Bulk-generate images cleanly from timestamped prompts and load them into Studio.
+3. **Prompts** (`/prompts`): Generate styled storyboard image prompts from timestamps with SceneFlow Prompt Studio on Google Gemini (with 1-click Skill JSON style integration).
+4. **Images** (`/images`): Bulk-generate images cleanly from timestamped prompts with Free Bulk Generation and load them into Studio.
 5. **Videos** (`/videos`): Generate video clips from prompts with Google Flow Video Batcher.
 6. **Studio** (`/studio`): Preview 16:9 canvas, captions, waveforms, timeline clips, and export the final MP4.
 
@@ -75,14 +75,15 @@ Words are spread evenly between timestamps. You can also upload an `.srt` file o
 │   ├── settings.js            # Settings persistence
 │   └── history.js             # Export history
 ├── public/
-│   ├── index.html             # SceneFlow SPA (Voice → Timing → Prompts → Images → Studio)
+│   ├── index.html             # SceneFlow SPA (Voice → Timing → Prompts → Images → Videos → Studio)
 │   ├── css/style.css          # Dark theme stylesheet
 │   └── js/
 │       ├── app.js             # Main Studio & app bootstrap
 │       ├── voice_ui.js        # Voice controller
 │       ├── timing_ui.js       # Timing controller & tab router
-│       ├── prompts_ui.js      # Prompts & Skills controller
-│       └── images_ui.js       # Images controller
+│       ├── prompts_ui.js      # Prompt Studio controller
+│       ├── images_ui.js       # Images controller
+│       └── video_ui.js        # Videos controller
 ├── test/                      # Unit tests
 └── data/                      # Runtime settings, history & saved Timing projects
 ```
