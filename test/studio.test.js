@@ -348,3 +348,56 @@ test('Studio preview supports video clips via <video id="preview-frame-video"> a
   assert.ok(appJs.includes('vidEl.dataset.currentSrc !== src'), 'app.js must manage video source loading');
   assert.ok(appJs.includes('Math.abs(vidEl.currentTime - localTime)'), 'app.js must sync video currentTime during seek/playback');
 });
+
+test('Captions ASS templates use crisp preview-matched stroke and subtle shadow across all templates', () => {
+  const words = [
+    { word: 'and', startSec: 0, endSec: 0.4, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'something', startSec: 0.4, endSec: 0.8, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'in', startSec: 0.8, endSec: 1.0, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'your', startSec: 1.0, endSec: 1.25, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'chest', startSec: 1.25, endSec: 1.5, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+  ];
+
+  for (const style of ['bold', 'poppins-lower', 'box-highlight', 'bold-highlight', 'electric-cyan', 'soft-fade']) {
+    const ass = generateASS(words, { style, size: 48, videoWidth: 1920, videoHeight: 1080 });
+    assert.ok(ass, `Expected ASS output for style=${style}`);
+    const defaultLine = ass.split('\n').find(l => l.startsWith('Style: Default,'));
+    assert.ok(defaultLine, `Missing Default style line for ${style}`);
+    const cols = defaultLine.split(',');
+    const outlineVal = parseFloat(cols[16]);
+    const shadowVal = parseFloat(cols[17]);
+    assert.ok(outlineVal >= 1.5 && outlineVal <= 4, `Expected crisp Outline (1.5..4) for ${style}, got ${outlineVal}`);
+    assert.ok(shadowVal >= 0 && shadowVal <= 2, `Expected subtle Shadow (0..2) for ${style}, got ${shadowVal}`);
+  }
+
+  const softAss = generateASS(words, { style: 'soft-fade', size: 48 });
+  assert.ok(softAss.includes('\\3a&H00&') && softAss.includes('\\3a&H8C&'), 'Soft Fade should control outline alpha between active and faded words');
+});
+
+test('Box Highlight generates snug rounded vector PillDraw + centered BoxText without BorderStyle=3', () => {
+  const { getFontMetrics, roundedRectPath } = require('../src/font_metrics');
+
+  for (const fn of ['Poppins ExtraBold', 'Poppins Black', 'Inter 24pt', 'Montserrat', 'Outfit', 'Rajdhani']) {
+    const m = getFontMetrics(fn);
+    assert.ok(m.span > 0 && m.capHeight > 0, `Metrics should load for ${fn}`);
+    assert.ok(m.measureTextUnits('your') > 0, `Advance width should measure > 0 for ${fn}`);
+  }
+
+  const pathStr = roundedRectPath(160, 72, 12);
+  assert.ok(pathStr.includes('m ') && pathStr.includes(' b ') && pathStr.includes(' l '), 'roundedRectPath must produce cubic Bezier ASS vector path');
+
+  const words = [
+    { word: 'and', startSec: 0, endSec: 0.4, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'something', startSec: 0.4, endSec: 0.8, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'in', startSec: 0.8, endSec: 1.0, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'your', startSec: 1.0, endSec: 1.25, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+    { word: 'chest', startSec: 1.25, endSec: 1.5, lineIndex: 0, lineStart: 0, lineEnd: 1.5, lineText: 'and something in your chest' },
+  ];
+
+  const boxAss = generateASS(words, { style: 'box-highlight', size: 48, highlightColor: '#FADC4C', videoWidth: 1920, videoHeight: 1080 });
+  assert.equal(boxAss.includes('Style: BoxWord,'), false, 'Old sharp BorderStyle=3 BoxWord should not be used');
+  assert.ok(boxAss.includes('Style: PillDraw,'), 'Should define PillDraw vector style');
+  assert.ok(boxAss.includes('Style: BoxText,'), 'Should define BoxText style with zero outline');
+  assert.ok(boxAss.includes('\\p1}') || boxAss.includes('\\p1'), 'Should emit ASS vector pill drawing');
+  assert.ok(boxAss.includes('\\an3\\pos(') && boxAss.includes('\\an2\\pos(') && boxAss.includes('\\an1\\pos('), 'Should align left, active pill word, and right text cleanly');
+});

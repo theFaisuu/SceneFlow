@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getFontMetrics, roundedRectPath } = require('./font_metrics');
 
 // ASS timestamp: H:MM:SS.cs (centiseconds)
 function toASSTime(sec) {
@@ -133,15 +134,16 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   const assColor = hexToAss(color, assWhite);
   const assBlack = '&H00000000';
   const assYellow = '&H0000FFFF';
+  const softShadowBack = '&H66000000';
 
   // Calculate proportional font size to match web preview visual scale
   // At videoHeight=1080 and slider default size=48, maps to 100px (exact 1:1 match with web preview)
   const fontScale = (videoHeight || 1080) / 518;
   const scaledSize = Math.max(32, Math.round((size || 48) * fontScale));
 
-  // Dynamic outline and shadow scaled with font size for high contrast and readability
-  const defaultOutline = Math.max(4, Math.round(scaledSize * 0.065));
-  const defaultShadow = Math.max(2, Math.round(scaledSize * 0.038));
+  // Crisp stroke & subtle shadow matching CSS preview (-webkit-text-stroke: 2.5px + paint-order: stroke fill)
+  const defaultOutline = Math.max(2, +(scaledSize * 0.032).toFixed(1));
+  const defaultShadow = Math.max(1, +(scaledSize * 0.015).toFixed(1));
 
   // Calculate vertical margin from bottom: position.y is % from top (default 80 = 20% from bottom)
   // Subtitle alignment is bottom-centered (Alignment: 2), so adjust by half-line height for exact centering
@@ -151,127 +153,127 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   const styleMap = {
     none: null,
     simple: {
-      Fontname: 'Poppins Bold', Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: Math.round(defaultOutline * 0.7), Shadow: Math.round(defaultShadow * 0.7), Bold: 0, Italic: 0, Alignment: 2,
+      Fontname: 'Poppins Bold', Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack, BackColour: softShadowBack,
+      Outline: Math.max(1.5, +(defaultOutline * 0.8).toFixed(1)), Shadow: +(defaultShadow * 0.8).toFixed(1), Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     bold: {
       Fontname: 'Poppins Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assColor,
+      PrimaryColour: assColor, SecondaryColour: assColor, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'poppins-lower': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assColor,
+      PrimaryColour: assColor, SecondaryColour: assColor, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'pop-lower': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assColor,
+      PrimaryColour: assColor, SecondaryColour: assColor, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'bold-highlight': {
       Fontname: 'Poppins Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assYellow,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'poppin-clean': {
       Fontname: 'Poppins Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assColor,
+      PrimaryColour: assColor, SecondaryColour: assColor, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     poppin: {
       Fontname: 'Poppins Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assYellow,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'box-highlight': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA',
+      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     badge: {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA',
+      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     beast: {
       Fontname: 'Arial Black', Fontsize: Math.round(scaledSize * 1.05),
-      PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.2), Bold: 0, Italic: -1, Alignment: 2,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
+      OutlineColour: assBlack, Outline: +(defaultOutline * 1.25).toFixed(1), Shadow: +(defaultShadow * 1.3).toFixed(1), Bold: 0, Italic: -1, Alignment: 2,
       MarginV: marginV,
     },
     mrbeast: {
       Fontname: 'Arial Black', Fontsize: Math.round(scaledSize * 1.05),
-      PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.2), Bold: 0, Italic: -1, Alignment: 2,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
+      OutlineColour: assBlack, Outline: +(defaultOutline * 1.25).toFixed(1), Shadow: +(defaultShadow * 1.3).toFixed(1), Bold: 0, Italic: -1, Alignment: 2,
       MarginV: marginV,
     },
     hustle: {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H005EC522',
+      PrimaryColour: assColor, SecondaryColour: '&H005EC522', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'soft-fade': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: '&H75FFFFFF', SecondaryColour: '&H00FFFFFF',
-      OutlineColour: '&H75000000', Outline: Math.round(defaultOutline * 0.9), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
+      PrimaryColour: '&H8CFFFFFF', SecondaryColour: '&H00FFFFFF', BackColour: '&H00000000',
+      OutlineColour: '&H8C000000', Outline: Math.max(1.5, +(defaultOutline * 0.75).toFixed(1)), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'soft-ai': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: '&H75FFFFFF', SecondaryColour: '&H00FFFFFF',
-      OutlineColour: '&H75000000', Outline: Math.round(defaultOutline * 0.9), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
+      PrimaryColour: '&H8CFFFFFF', SecondaryColour: '&H00FFFFFF', BackColour: '&H00000000',
+      OutlineColour: '&H8C000000', Outline: Math.max(1.5, +(defaultOutline * 0.75).toFixed(1)), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'electric-cyan': {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H00FFF500',
+      PrimaryColour: assColor, SecondaryColour: '&H00FFF500', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     cyan: {
       Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H00FFF500',
+      PrimaryColour: assColor, SecondaryColour: '&H00FFF500', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     pupcaps: {
       Fontname: 'Inter 24pt', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: assYellow,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: -1, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     podcast: {
       Fontname: 'Inter 24pt', Fontsize: Math.round(scaledSize * 0.95),
-      PrimaryColour: assColor, SecondaryColour: '&H0076E600',
+      PrimaryColour: assColor, SecondaryColour: '&H0076E600', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: -1, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     aarit: {
       Fontname: 'Poppins Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H001673F9',
+      PrimaryColour: assColor, SecondaryColour: '&H001673F9', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'simple-one-word': {
       Fontname: 'Poppins Black', Fontsize: Math.round(scaledSize * 1.2),
-      PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.15), Bold: 0, Italic: 0, Alignment: 2,
+      PrimaryColour: assColor, SecondaryColour: assYellow, BackColour: softShadowBack,
+      OutlineColour: assBlack, Outline: +(defaultOutline * 1.2).toFixed(1), Shadow: +(defaultShadow * 1.2).toFixed(1), Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'gaming-stream': {
       Fontname: 'Arial Black', Fontsize: scaledSize,
-      PrimaryColour: color ? assColor : '&H00FF00FF', SecondaryColour: '&H00FFFF00',
+      PrimaryColour: color ? assColor : '&H00FF00FF', SecondaryColour: '&H00FFFF00', BackColour: softShadowBack,
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
@@ -281,23 +283,23 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
       Bold: 0, Alignment: 2, MarginV: 0,
     },
     typewriter: {
-      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: Math.round(defaultOutline * 0.6), Shadow: Math.round(defaultShadow * 0.5), Bold: 0, Alignment: 2,
+      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack, BackColour: softShadowBack,
+      Outline: Math.max(1.5, +(defaultOutline * 0.75).toFixed(1)), Shadow: Math.max(1, +(defaultShadow * 0.7).toFixed(1)), Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
     bounce: {
-      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: Math.round(defaultOutline * 0.8), Shadow: Math.round(defaultShadow * 0.6), Bold: -1, Alignment: 2,
+      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack, BackColour: softShadowBack,
+      Outline: +(defaultOutline * 0.9).toFixed(1), Shadow: defaultShadow, Bold: -1, Alignment: 2,
       MarginV: marginV,
     },
     underline: {
-      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: Math.round(defaultOutline * 0.6), Shadow: Math.round(defaultShadow * 0.5), Underline: -1, Bold: 0, Alignment: 2,
+      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack, BackColour: softShadowBack,
+      Outline: Math.max(1.5, +(defaultOutline * 0.75).toFixed(1)), Shadow: Math.max(1, +(defaultShadow * 0.7).toFixed(1)), Underline: -1, Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
     glow: {
-      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assColor,
-      Outline: Math.round(defaultOutline * 1.3), Shadow: 0, Bold: 0, Alignment: 2,
+      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assColor, BackColour: '&H00000000',
+      Outline: +(defaultOutline * 1.3).toFixed(1), Shadow: 0, Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
   };
@@ -388,6 +390,126 @@ function chunkWords(words, option = 'all') {
 }
 
 /**
+ * Build snug, rounded-corner active-word pill dialogues (Layer 0 PillDraw + Layer 1 text)
+ * so Box Highlight matches the CSS preview 1:1 without libass BorderStyle=3 tall square artifacts.
+ */
+function buildBoxHighlightDialogues(validLines, {
+  wordsPerLine,
+  fontname,
+  fontsize,
+  marginV,
+  position,
+  videoWidth,
+  videoHeight,
+}) {
+  const metrics = getFontMetrics(fontname);
+  const scale = fontsize / metrics.span;
+  const capH = metrics.capHeight * scale;
+  const descPx = Math.abs(metrics.descender) * scale;
+  const spaceW = metrics.measureTextUnits(' ') * scale;
+
+  const padX = Math.round(fontsize * 0.14);
+  const padTop = Math.round(fontsize * 0.085);
+  const pillBottomBelowBase = Math.round(descPx * 0.56);
+  const edgeGap = Math.round(fontsize * 0.075);
+  const radius = Math.round(fontsize * 0.12);
+  const lineHeight = Math.round(fontsize * 1.12);
+
+  const centerX = Math.round(((position?.x ?? 50) / 100) * videoWidth);
+  const bottomYBase = Math.min(videoHeight - 16, videoHeight - marginV);
+  const maxLineWidth = Math.round(videoWidth * 0.88);
+  const pillReserve = padX * 2 + edgeGap * 2;
+  const measureText = (str) => metrics.measureTextUnits(str) * scale;
+
+  let out = '';
+
+  for (const line of validLines) {
+    const chunks = chunkWords(line.words, wordsPerLine);
+    for (const chunk of chunks) {
+      if (!chunk.length) continue;
+      const chunkStart = chunk[0].startSec;
+      const chunkEnd = chunk[chunk.length - 1].endSec;
+
+      // Wrap chunk deterministically into visual rows so active highlight never causes line reflow
+      const rows = [];
+      let curRow = [];
+      let curRowW = 0;
+      for (const w of chunk) {
+        const ww = measureText(w.word);
+        const added = curRow.length === 0 ? ww : spaceW + ww;
+        if (curRow.length > 0 && curRowW + added + pillReserve > maxLineWidth) {
+          rows.push(curRow);
+          curRow = [w];
+          curRowW = ww;
+        } else {
+          curRow.push(w);
+          curRowW += added;
+        }
+      }
+      if (curRow.length) rows.push(curRow);
+
+      const wordLocs = [];
+      rows.forEach((rWords, rIdx) => {
+        rWords.forEach((_, cIdx) => wordLocs.push({ rIdx, cIdx }));
+      });
+
+      const blockShift = Math.round(((rows.length - 1) * lineHeight) / 2);
+      const deepestRowY = Math.min(videoHeight - 16, bottomYBase + blockShift);
+
+      for (let i = 0; i < chunk.length; i++) {
+        const wActive = chunk[i];
+        const wStart = (i === 0) ? chunkStart : wActive.startSec;
+        const wEnd = (i === chunk.length - 1) ? chunkEnd : wActive.endSec;
+        if (wEnd <= wStart) continue;
+
+        const tStart = toASSTime(wStart);
+        const tEnd = toASSTime(wEnd);
+        const { rIdx: activeRowIdx, cIdx: activeColIdx } = wordLocs[i];
+
+        for (let r = 0; r < rows.length; r++) {
+          const rWords = rows[r];
+          const rowBottomY = Math.max(Math.round(capH + padTop + 10), deepestRowY - (rows.length - 1 - r) * lineHeight);
+
+          if (r !== activeRowIdx) {
+            const rowStr = rWords.map(w => w.word).join(' ');
+            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an2\\pos(${centerX},${rowBottomY})}${rowStr}\n`;
+            continue;
+          }
+
+          const leftText = rWords.slice(0, activeColIdx).map(w => w.word).join(' ');
+          const rightText = rWords.slice(activeColIdx + 1).map(w => w.word).join(' ');
+          const activeWordStr = rWords[activeColIdx].word;
+
+          const activeW = measureText(activeWordStr);
+          const boxW = Math.round(activeW + padX * 2);
+          const leftW = leftText ? (measureText(leftText) + edgeGap) : 0;
+          const rightW = rightText ? (measureText(rightText) + edgeGap) : 0;
+          const totalRowW = leftW + boxW + rightW;
+
+          const rowStartX = Math.round(centerX - totalRowW / 2);
+          const pillLeft = Math.round(rowStartX + leftW);
+          const pillCenterX = Math.round(pillLeft + boxW / 2);
+          const pillTop = Math.round(rowBottomY - descPx - capH - padTop);
+          const pillBot = Math.round(rowBottomY - descPx + pillBottomBelowBase);
+          const boxH = Math.max(8, pillBot - pillTop);
+
+          out += `Dialogue: 0,${tStart},${tEnd},PillDraw,,0,0,0,,{\\an7\\pos(${pillLeft},${pillTop})\\p1}${roundedRectPath(boxW, boxH, radius)}{\\p0}\n`;
+          if (leftText) {
+            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an3\\pos(${pillLeft - edgeGap},${rowBottomY})}${leftText}\n`;
+          }
+          out += `Dialogue: 1,${tStart},${tEnd},BoxText,,0,0,0,,{\\an2\\pos(${pillCenterX},${rowBottomY})}${activeWordStr}\n`;
+          if (rightText) {
+            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an1\\pos(${pillLeft + boxW + edgeGap},${rowBottomY})}${rightText}\n`;
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
  * Generate full .ASS file content from timed words.
  * Honors each script line's exact timestamp range, showing words chunked per line!
  */
@@ -474,33 +596,18 @@ function generateASS(words, options = {}) {
       }
     }
   } else if (style === 'box-highlight' || style === 'badge') {
-    // Dynamic Active-Word Yellow Box / Badge style matching user reference!
-    for (const line of validLines) {
-      const chunks = chunkWords(line.words, wordsPerLine);
-      for (const chunk of chunks) {
-        if (!chunk.length) continue;
-        const chunkStart = chunk[0].startSec;
-        const chunkEnd = chunk[chunk.length - 1].endSec;
-
-        for (let i = 0; i < chunk.length; i++) {
-          const wActive = chunk[i];
-          const wStart = (i === 0) ? chunkStart : wActive.startSec;
-          const wEnd = (i === chunk.length - 1) ? chunkEnd : wActive.endSec;
-          if (wEnd <= wStart) continue;
-
-          const textParts = chunk.map((w, j) => {
-            if (j === i) {
-              return `{\\rBoxWord}${w.word}{\\rDefault}`;
-            }
-            return w.word;
-          });
-
-          dialogues += `Dialogue: 0,${toASSTime(wStart)},${toASSTime(wEnd)},Default,,0,0,0,,${textParts.join(' ')}\n`;
-        }
-      }
-    }
+    // Dynamic Active-Word Snug Rounded Pill Box matching CSS preview 1:1
+    dialogues += buildBoxHighlightDialogues(validLines, {
+      wordsPerLine,
+      fontname,
+      fontsize,
+      marginV,
+      position,
+      videoWidth,
+      videoHeight,
+    });
   } else if (style === 'soft-fade' || style === 'soft-ai') {
-    // Soft Fade: Inactive words are soft/faded, active word pops 100% solid white
+    // Soft Fade: Inactive words are soft/faded, active word pops 100% solid white with crisp outline
     for (const line of validLines) {
       const chunks = chunkWords(line.words, wordsPerLine);
       for (const chunk of chunks) {
@@ -516,7 +623,7 @@ function generateASS(words, options = {}) {
 
           const textParts = chunk.map((w, j) => {
             if (j === i) {
-              return `{\\c&H00FFFFFF&\\alpha&H00&}${w.word}{\\c&H75FFFFFF&\\alpha&H75&}`;
+              return `{\\c&H00FFFFFF&\\alpha&H00&\\3c&H000000&\\3a&H00&}${w.word}{\\c&H8CFFFFFF&\\alpha&H8C&\\3c&H000000&\\3a&H8C&}`;
             }
             return w.word;
           });
@@ -588,9 +695,9 @@ function generateASS(words, options = {}) {
 
   const userHighlightAss = highlightColor ? hexToAss(highlightColor, null) : null;
   const boxColor = userHighlightAss || '&H004CDCFA';
-  const boxOutline = Math.max(2, Math.round(fontsize * 0.03));
   const boxStyleHeader = (style === 'box-highlight' || style === 'badge')
-    ? `\nStyle: BoxWord,${fontname},${fontsize},&H00000000,&H00000000,${boxColor},&H00000000,${bold},${italic},0,0,100,100,0,0,3,${boxOutline},0,${alignment},10,10,${marginV},1`
+    ? `\nStyle: BoxText,${fontname},${fontsize},&H00000000,&H00000000,&H00000000,&H00000000,${bold},${italic},0,0,100,100,0,0,1,0,0,2,10,10,${marginV},1` +
+      `\nStyle: PillDraw,${fontname},${fontsize},${boxColor},${boxColor},${boxColor},&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`
     : '';
 
   const ass = `[Script Info]
