@@ -826,7 +826,9 @@ input[type=range] {
 }
 
 .tpl-bold,
-.tpl-poppin-clean {
+.tpl-poppin-clean,
+.tpl-poppins-lower,
+.tpl-pop-lower {
   background: #0f172a;
   color: #ffffff;
   border: 1px solid #94a3b8;
@@ -1047,6 +1049,20 @@ input[type=range] {
   -webkit-text-stroke: 2.5px #000000;
   paint-order: stroke fill;
   text-shadow: 2px 2px 0px #000000, 0 4px 12px rgba(0, 0, 0, 0.8);
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* Theme: poppins-lower / pop-lower (Natural/lowercase case Poppins - matches You've talked to them a hundred) */
+.caption-word.theme-poppins-lower,
+.caption-word.theme-pop-lower {
+  font-family: 'Poppins', sans-serif;
+  font-weight: 800;
+  text-transform: none !important;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px #000000;
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0px #000000, 0 3px 10px rgba(0, 0, 0, 0.7);
   opacity: 1 !important;
   transform: none !important;
 }

@@ -135,91 +135,108 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   const assYellow = '&H0000FFFF';
 
   // Calculate proportional font size to match web preview visual scale
-  // At videoHeight=1080, slider size 48px maps to ~86px (matching Remotion's 82px base)
-  const fontScale = (videoHeight || 1080) / 600;
-  const scaledSize = Math.max(28, Math.round((size || 48) * fontScale));
+  // At videoHeight=1080, slider size 48px maps to ~99px (matching web preview ratio 20px / 380px)
+  const fontScale = (videoHeight || 1080) / 525;
+  const scaledSize = Math.max(32, Math.round((size || 48) * fontScale));
+
+  // Dynamic outline and shadow scaled with font size for high contrast and readability
+  const defaultOutline = Math.max(4, Math.round(scaledSize * 0.065));
+  const defaultShadow = Math.max(2, Math.round(scaledSize * 0.038));
 
   // Calculate vertical margin from bottom: position.y is % from top (default 80 = 20% from bottom)
+  // Subtitle alignment is bottom-centered (Alignment: 2), so adjust by half-line height for exact centering
   const bottomPct = Math.max(0.04, Math.min(0.92, (100 - (position?.y ?? 80)) / 100));
-  const marginV = Math.round(bottomPct * (videoHeight || 1080));
+  const marginV = Math.max(10, Math.round(bottomPct * (videoHeight || 1080) - (scaledSize * 0.35)));
 
   const styleMap = {
     none: null,
     simple: {
-      Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: 2, Shadow: 1.5, Bold: 0, Italic: 0, Alignment: 2,
+      Fontname: 'Poppins Bold', Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
+      Outline: Math.round(defaultOutline * 0.7), Shadow: Math.round(defaultShadow * 0.7), Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     bold: {
-      Fontname: 'Poppins', Fontsize: scaledSize,
+      Fontname: 'Poppins Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assColor,
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    'poppins-lower': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: assColor,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    'pop-lower': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: assColor,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'bold-highlight': {
-      Fontname: 'Poppins', Fontsize: scaledSize,
+      Fontname: 'Poppins Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'poppin-clean': {
-      Fontname: 'Poppins', Fontsize: scaledSize,
+      Fontname: 'Poppins Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assColor,
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     poppin: {
-      Fontname: 'Poppins', Fontsize: scaledSize,
+      Fontname: 'Poppins Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     beast: {
-      Fontname: 'Montserrat', Fontsize: Math.round(scaledSize * 1.1),
+      Fontname: 'Arial Black', Fontsize: Math.round(scaledSize * 1.05),
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 4.5, Shadow: 3.5, Bold: -1, Italic: -1, Alignment: 2,
+      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.2), Bold: 0, Italic: -1, Alignment: 2,
       MarginV: marginV,
     },
     mrbeast: {
-      Fontname: 'Montserrat', Fontsize: Math.round(scaledSize * 1.1),
+      Fontname: 'Arial Black', Fontsize: Math.round(scaledSize * 1.05),
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 4.5, Shadow: 3.5, Bold: -1, Italic: -1, Alignment: 2,
+      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.2), Bold: 0, Italic: -1, Alignment: 2,
       MarginV: marginV,
     },
     hustle: {
-      Fontname: 'Montserrat', Fontsize: Math.round(scaledSize * 1.05),
+      Fontname: 'Arial Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: '&H0066FF00',
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: -1, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: -1, Alignment: 2,
       MarginV: marginV,
     },
     pupcaps: {
-      Fontname: 'Inter', Fontsize: scaledSize,
+      Fontname: 'Inter 24pt', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: -1, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     podcast: {
-      Fontname: 'Inter', Fontsize: Math.round(scaledSize * 0.95),
+      Fontname: 'Inter 24pt', Fontsize: Math.round(scaledSize * 0.95),
       PrimaryColour: assColor, SecondaryColour: '&H0076E600',
-      OutlineColour: assBlack, Outline: 3.5, Shadow: 2, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: -1, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     aarit: {
-      Fontname: 'Poppins', Fontsize: scaledSize,
+      Fontname: 'Poppins Black', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: '&H001673F9',
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'simple-one-word': {
-      Fontname: 'Outfit', Fontsize: Math.round(scaledSize * 1.25),
+      Fontname: 'Poppins Black', Fontsize: Math.round(scaledSize * 1.2),
       PrimaryColour: assColor, SecondaryColour: assYellow,
-      OutlineColour: assBlack, Outline: 5, Shadow: 3.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: Math.round(defaultOutline * 1.15), Shadow: Math.round(defaultShadow * 1.15), Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     'gaming-stream': {
-      Fontname: 'Montserrat', Fontsize: scaledSize,
+      Fontname: 'Arial Black', Fontsize: scaledSize,
       PrimaryColour: color ? assColor : '&H00FF00FF', SecondaryColour: '&H00FFFF00',
-      OutlineColour: assBlack, Outline: 4, Shadow: 2.5, Bold: -1, Italic: 0, Alignment: 2,
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     bar: {
@@ -229,22 +246,22 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
     },
     typewriter: {
       Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: 2, Shadow: 1, Bold: 0, Alignment: 2,
+      Outline: Math.round(defaultOutline * 0.6), Shadow: Math.round(defaultShadow * 0.5), Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
     bounce: {
       Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: 3, Shadow: 1.5, Bold: -1, Alignment: 2,
+      Outline: Math.round(defaultOutline * 0.8), Shadow: Math.round(defaultShadow * 0.6), Bold: -1, Alignment: 2,
       MarginV: marginV,
     },
     underline: {
       Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assBlack,
-      Outline: 2, Shadow: 1, Underline: -1, Bold: 0, Alignment: 2,
+      Outline: Math.round(defaultOutline * 0.6), Shadow: Math.round(defaultShadow * 0.5), Underline: -1, Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
     glow: {
       Fontsize: scaledSize, PrimaryColour: assColor, OutlineColour: assColor,
-      Outline: 6, Shadow: 0, Bold: 0, Alignment: 2,
+      Outline: Math.round(defaultOutline * 1.3), Shadow: 0, Bold: 0, Alignment: 2,
       MarginV: marginV,
     },
   };
@@ -252,7 +269,14 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   if (style === 'none') return null;
   const selectedStyle = { ...(styleMap[style] || styleMap.simple) };
   if (font && String(font).trim()) {
-    selectedStyle.Fontname = String(font).trim();
+    const f = String(font).trim();
+    if (f === 'Poppins') {
+      selectedStyle.Fontname = (style === 'poppins-lower' || style === 'pop-lower') ? 'Poppins ExtraBold' : 'Poppins Black';
+    } else if (f === 'Inter') {
+      selectedStyle.Fontname = 'Inter 24pt';
+    } else {
+      selectedStyle.Fontname = f;
+    }
   }
   return selectedStyle;
 }
@@ -410,14 +434,15 @@ function generateASS(words, options = {}) {
         dialogues += `Dialogue: 0,${toASSTime(w.startSec)},${toASSTime(w.endSec)},Default,,0,0,0,,${w.word.toUpperCase()}\n`;
       }
     }
-  } else if (style === 'bold' || style === 'poppin-clean') {
+  } else if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
     for (const line of validLines) {
       const chunks = chunkWords(line.words, wordsPerLine);
       for (const chunk of chunks) {
         if (!chunk.length) continue;
         const chunkStart = chunk[0].startSec;
         const chunkEnd = chunk[chunk.length - 1].endSec;
-        const chunkText = chunk.map(w => w.word.toUpperCase()).join(' ');
+        const isLower = (style === 'poppins-lower' || style === 'pop-lower');
+        const chunkText = chunk.map(w => isLower ? w.word : w.word.toUpperCase()).join(' ');
         dialogues += `Dialogue: 0,${toASSTime(chunkStart)},${toASSTime(chunkEnd)},Default,,0,0,0,,${chunkText}\n`;
       }
     }

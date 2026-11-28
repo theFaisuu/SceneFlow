@@ -954,6 +954,8 @@ const PRESET_HIGHLIGHTS = {
   pupcaps: '#FFFF00',
   'bold-highlight': '#FACC15',
   poppin: '#FACC15',
+  'poppins-lower': '#FFFFFF',
+  'pop-lower': '#FFFFFF',
   podcast: '#00E676',
   aarit: '#F97316',
   'gaming-stream': '#00FFFF',
@@ -1352,7 +1354,10 @@ function renderRealtimeCaption(offsetSec) {
 
   // Apply explicit position & sizing styles so they are NEVER lost or reset
   const pos = state.captionPosition || { x: 50, y: 80 };
-  const baseSize = Math.round(state.captionSize * 0.42);
+  const box = $('caption-preview-box');
+  const boxH = (box && box.clientHeight) ? box.clientHeight : 400;
+  // Scale font size proportionally to preview box height (matches 1080p video export visual scale)
+  const baseSize = Math.max(12, Math.round((state.captionSize || 48) * (boxH / 950)));
   textEl.style.fontSize = `${baseSize}px`;
   textEl.style.fontFamily = `'${font}', sans-serif`;
   textEl.style.position = 'absolute';
@@ -1424,8 +1429,10 @@ function renderRealtimeCaption(offsetSec) {
     let cls = `caption-word theme-${style}`;
     let colorRule = `color:${textColor} !important;`;
 
-    if (style === 'bold' || style === 'poppin-clean') {
-      cls = 'caption-word theme-bold';
+    if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
+      cls = (style === 'poppins-lower' || style === 'pop-lower')
+        ? 'caption-word theme-poppins-lower'
+        : 'caption-word theme-bold';
     } else if (isHighlightStyle) {
       if (isAct) {
         cls += ' word-active';
