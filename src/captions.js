@@ -535,7 +535,7 @@ function generateASS(words, options = {}) {
 
   const userHighlightAss = highlightColor ? hexToAss(highlightColor, null) : null;
   const boxColor = userHighlightAss || '&H004CDCFA';
-  const boxOutline = Math.max(4, Math.round(fontsize * 0.07));
+  const boxOutline = Math.max(2, Math.round(fontsize * 0.03));
   const boxStyleHeader = (style === 'box-highlight' || style === 'badge')
     ? `\nStyle: BoxWord,${fontname},${fontsize},&H00000000,&H00000000,${boxColor},&H00000000,${bold},${italic},0,0,100,100,0,0,3,${boxOutline},0,${alignment},10,10,${marginV},1`
     : '';

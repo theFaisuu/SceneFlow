@@ -1007,6 +1007,9 @@ input[type=range] {
   text-shadow: 2px 2px 0px #000000, 0 3px 10px rgba(0, 0, 0, 0.7);
   opacity: 1 !important;
   transform: none;
+  line-height: 1.1;
+  display: inline-block;
+  vertical-align: middle;
   transition: background-color 0.15s ease-out, transform 0.15s ease-out;
 }
 .caption-word.word-active.theme-box-highlight {
@@ -1014,11 +1017,13 @@ input[type=range] {
   color: #000000 !important;
   -webkit-text-stroke: 0px transparent !important;
   text-shadow: none !important;
-  padding: 2px 8px;
-  border-radius: 6px;
+  line-height: 1 !important;
+  padding: 1px 7px 2px 7px !important;
+  border-radius: 5px;
   display: inline-block;
-  transform: scale(1.04);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  vertical-align: middle;
+  transform: none !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 /* Theme: beast (remotion-captions-themes/beast.tsx) */

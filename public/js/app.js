@@ -1436,9 +1436,9 @@ function renderRealtimeCaption(offsetSec) {
       if (isAct) {
         cls += ' word-active';
         const bg = highlightColor || '#FADC4C';
-        colorRule = `background-color:${bg} !important;color:#000000 !important;-webkit-text-stroke:0px transparent !important;text-shadow:none !important;padding:2px 8px;border-radius:6px;display:inline-block;`;
+        colorRule = `background-color:${bg} !important;color:#000000 !important;-webkit-text-stroke:0px transparent !important;text-shadow:none !important;line-height:1 !important;padding:1px 7px 2px 7px;border-radius:5px;display:inline-block;vertical-align:middle;transform:none !important;`;
       } else {
-        colorRule = `color:${textColor} !important;`;
+        colorRule = `color:${textColor} !important;line-height:1.1;display:inline-block;vertical-align:middle;`;
       }
     } else if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
       cls = (style === 'poppins-lower' || style === 'pop-lower')
