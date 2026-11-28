@@ -20,7 +20,7 @@ import {
   estimateSpeechDuration
 } from './voice_storage.js';
 
-import { testFishApiKey, synthesizeSpeech } from './voice_api.js';
+import { testFishApiKey, synthesizeSpeech, splitTextIntoChunks } from './voice_api.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -475,7 +475,18 @@ function initScriptControls() {
   function updateScriptStats() {
     if (!scriptContent) return;
     const text = scriptContent.value || '';
-    if (charCountEl) charCountEl.textContent = text.length;
+    const len = text.length;
+    if (charCountEl) charCountEl.textContent = len.toLocaleString();
+
+    const badgeEl = $('vo-char-badge');
+    if (badgeEl) {
+      if (len > 1400) {
+        const chunks = splitTextIntoChunks(text, 1400);
+        badgeEl.innerHTML = `&bull; <span class="text-teal-400 font-medium">${chunks.length} parts auto-stitched</span>`;
+      } else {
+        badgeEl.innerHTML = '';
+      }
+    }
 
     const speed = parseFloat($('vo-speed-slider')?.value || '1.0');
     const estSec = estimateSpeechDuration(text, speed);
@@ -627,7 +638,12 @@ function initSynthesizer() {
     synthBtn.disabled = true;
     if (synthSpinner) synthSpinner.classList.remove('hidden');
     if (synthIcon) synthIcon.classList.add('hidden');
-    if (synthText) synthText.textContent = 'Synthesizing audio...';
+    const chunks = splitTextIntoChunks(text, 1400);
+    if (synthText) {
+      synthText.textContent = chunks.length > 1
+        ? `Synthesizing part 1 of ${chunks.length}...`
+        : 'Synthesizing audio...';
+    }
 
     try {
       const result = await synthesizeSpeech({
@@ -639,7 +655,10 @@ function initSynthesizer() {
         speed,
         volume,
         temperature,
-        topP
+        topP,
+        onProgress: ({ message }) => {
+          if (synthText) synthText.textContent = message;
+        }
       });
 
       if (currentGeneratedAudio.blobUrl) {

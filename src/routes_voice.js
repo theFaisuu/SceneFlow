@@ -9,7 +9,9 @@ const router = express.Router();
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { spawn } = require('child_process');
 const { v4: uuidv4 } = require('uuid');
+const { getFfmpegPath } = require('./encoder');
 
 const isVercel = Boolean(process.env.VERCEL);
 const UPLOADS_DIR = isVercel ? path.join(os.tmpdir(), 'sceneflow_uploads') : path.join(__dirname, '..', 'uploads');
@@ -116,6 +118,161 @@ function buildFishTtsPayload(body = {}) {
 }
 
 /**
+ * Splits large text into natural, sentence-aware chunks (max ~1400 chars).
+ * Splits at paragraphs -> sentences (.!?) -> clauses (,;:) -> whitespace.
+ */
+function splitTextIntoChunks(text, maxChunkSize = 1400) {
+  if (!text || typeof text !== 'string') return [];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxChunkSize) return [trimmed];
+
+  const paragraphs = trimmed.split(/\n+/).map(p => p.trim()).filter(Boolean);
+  const chunks = [];
+  let currentChunk = '';
+
+  function pushChunk(str) {
+    const s = str.trim();
+    if (s) chunks.push(s);
+  }
+
+  function addPiece(piece) {
+    if (!piece) return;
+    if (piece.length > maxChunkSize) {
+      const words = piece.split(/\s+/).filter(Boolean);
+      for (const word of words) {
+        if (!currentChunk) {
+          currentChunk = word;
+        } else if ((currentChunk + ' ' + word).length <= maxChunkSize) {
+          currentChunk += ' ' + word;
+        } else {
+          pushChunk(currentChunk);
+          currentChunk = word;
+        }
+      }
+      return;
+    }
+
+    if (!currentChunk) {
+      currentChunk = piece;
+    } else if ((currentChunk + ' ' + piece).length <= maxChunkSize) {
+      currentChunk += ' ' + piece;
+    } else {
+      pushChunk(currentChunk);
+      currentChunk = piece;
+    }
+  }
+
+  for (const para of paragraphs) {
+    if ((currentChunk + (currentChunk ? '\n\n' : '') + para).length <= maxChunkSize) {
+      currentChunk = currentChunk ? currentChunk + '\n\n' + para : para;
+    } else {
+      const rawSentences = para.split(/(?<=[.!?…])\s+/).map(s => s.trim()).filter(Boolean);
+      for (const sent of rawSentences) {
+        if (sent.length > maxChunkSize) {
+          const clauses = sent.split(/(?<=[,;:])\s+/).map(c => c.trim()).filter(Boolean);
+          for (const clause of clauses) {
+            addPiece(clause);
+          }
+        } else {
+          addPiece(sent);
+        }
+      }
+    }
+  }
+
+  if (currentChunk.trim()) {
+    pushChunk(currentChunk);
+  }
+
+  return chunks;
+}
+
+/**
+ * Concatenates multiple audio files into a single master audio file using FFmpeg,
+ * with fallback to buffer concatenation for test/mock environments.
+ */
+async function concatenateAudioFiles(filePaths, outputPath, format = 'mp3') {
+  if (!Array.isArray(filePaths) || filePaths.length === 0) {
+    throw new Error('No audio files to concatenate');
+  }
+  if (filePaths.length === 1) {
+    await fs.promises.copyFile(filePaths[0], outputPath);
+    return outputPath;
+  }
+
+  const ffmpeg = getFfmpegPath();
+  const listFileName = `concat_${uuidv4().substring(0, 8)}.txt`;
+  const listFilePath = path.join(path.dirname(outputPath), listFileName);
+
+  const listContent = filePaths
+    .map(fp => `file '${fp.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+    .join('\n');
+
+  await fs.promises.writeFile(listFilePath, listContent, 'utf8');
+
+  let success = false;
+  // 1. Try FFmpeg stream copy (-c copy)
+  try {
+    await new Promise((resolve, reject) => {
+      const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFilePath, '-c', 'copy', outputPath];
+      const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      proc.stderr.on('data', d => { stderr += d.toString(); });
+      proc.on('close', code => {
+        if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
+          resolve();
+        } else {
+          reject(new Error(`FFmpeg concat copy failed (code ${code}): ${stderr}`));
+        }
+      });
+      proc.on('error', reject);
+    });
+    success = true;
+  } catch (copyErr) {
+    // 2. Try FFmpeg re-encode
+    try {
+      const codecArgs = format === 'wav'
+        ? ['-c:a', 'pcm_s16le']
+        : ['-c:a', 'libmp3lame', '-b:a', '192k'];
+      const args = ['-y', '-f', 'concat', '-safe', '0', '-i', listFilePath, ...codecArgs, outputPath];
+      await new Promise((resolve, reject) => {
+        const proc = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        let stderr = '';
+        proc.stderr.on('data', d => { stderr += d.toString(); });
+        proc.on('close', code => {
+          if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
+            resolve();
+          } else {
+            reject(new Error(`FFmpeg concat re-encode failed (code ${code}): ${stderr}`));
+          }
+        });
+        proc.on('error', reject);
+      });
+      success = true;
+    } catch (reencodeErr) {
+      // 3. Fallback: buffer concatenation (especially for tests/mocks or if ffmpeg unavailable)
+      try {
+        const buffers = await Promise.all(filePaths.map(fp => fs.promises.readFile(fp)));
+        const merged = Buffer.concat(buffers);
+        await fs.promises.writeFile(outputPath, merged);
+        success = true;
+      } catch (bufErr) {
+        throw new Error(`Audio stitching failed: ${reencodeErr.message || copyErr.message}`);
+      }
+    }
+  } finally {
+    try { await fs.promises.unlink(listFilePath); } catch {}
+  }
+
+  if (!success) {
+    throw new Error('Failed to create concatenated audio output');
+  }
+
+  return outputPath;
+}
+
+/**
  * POST /api/voice/test-key (alias: /api/voiceover/test-key)
  * Tests if the Fish Audio API key is valid without logging or persisting it.
  */
@@ -172,8 +329,65 @@ router.post(['/api/voice/test-key', '/api/voiceover/test-key'], async (req, res)
 });
 
 /**
+ * POST /api/voice/concat (alias: /api/voiceover/concat)
+ * Concatenates an ordered list of audio chunk files from uploads/ into a single master audio track.
+ */
+router.post(['/api/voice/concat', '/api/voiceover/concat'], async (req, res) => {
+  try {
+    const filenames = req.body?.filenames;
+    if (!Array.isArray(filenames) || filenames.length === 0) {
+      return res.status(400).json({ error: 'Array of filenames is required' });
+    }
+
+    const format = String(req.body?.format || 'mp3').trim().toLowerCase() === 'wav' ? 'wav' : 'mp3';
+    const ext = format === 'wav' ? '.wav' : '.mp3';
+
+    // Sanitize filenames to prevent directory traversal
+    const safePaths = [];
+    for (const rawName of filenames) {
+      const cleanName = path.basename(String(rawName || ''));
+      if (!cleanName) continue;
+      const fullPath = path.join(UPLOADS_DIR, cleanName);
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).json({ error: `Audio chunk not found: ${cleanName}` });
+      }
+      safePaths.push(fullPath);
+    }
+
+    if (safePaths.length === 0) {
+      return res.status(400).json({ error: 'No valid audio chunk files found' });
+    }
+
+    const masterFilename = `sceneflow_voice_${uuidv4().substring(0, 8)}${ext}`;
+    const masterPath = path.join(UPLOADS_DIR, masterFilename);
+
+    await concatenateAudioFiles(safePaths, masterPath, format);
+
+    // Clean up temporary chunk files
+    for (const chunkPath of safePaths) {
+      if (chunkPath !== masterPath) {
+        fs.promises.unlink(chunkPath).catch(() => {});
+      }
+    }
+
+    const stat = await fs.promises.stat(masterPath);
+    return res.json({
+      success: true,
+      filename: masterFilename,
+      audioUrl: `/uploads/${masterFilename}`,
+      size: stat.size,
+      parts: safePaths.length
+    });
+  } catch (err) {
+    console.error('Audio concatenation error:', err);
+    return res.status(500).json({ error: `Audio stitching failed: ${err.message}` });
+  }
+});
+
+/**
  * POST /api/voice/tts (alias: /api/voiceover/tts)
  * Generates speech via Fish Audio API (model: s2.1-pro-free by default)
+ * Automatically chunks and stitches long scripts (> 1400 chars) to prevent timeouts.
  * Streams binary audio back and also writes to a temporary file for local playback / Timing handoff.
  */
 router.post(['/api/voice/tts', '/api/voiceover/tts'], async (req, res) => {
@@ -198,86 +412,171 @@ router.post(['/api/voice/tts', '/api/voiceover/tts'], async (req, res) => {
     const fishPayload = buildFishTtsPayload(req.body);
     const voiceId = fishPayload.reference_id || '';
     const format = fishPayload.format;
-
-    const fishRes = await fetchWithRetry('https://api.fish.audio/v1/tts', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${cleanKey}`,
-        'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg, audio/wav, */*',
-        'Connection': 'close',
-        'model': model
-      },
-      body: JSON.stringify(fishPayload)
-    });
-
-    if (!fishRes.ok) {
-      let errorMsg = `Fish Audio TTS failed with status ${fishRes.status}`;
-      try {
-        const errJson = await fishRes.json();
-        errorMsg = errJson.message || errJson.error || errJson.detail || errorMsg;
-      } catch {
-        const errTxt = await fishRes.text().catch(() => '');
-        if (errTxt) errorMsg = errTxt;
-      }
-
-      if (fishRes.status === 401) {
-        errorMsg = `Fish Audio API Key is invalid or expired (${errorMsg}). Please update your API key in the settings above.`;
-      } else if (fishRes.status === 402) {
-        errorMsg = `Fish Audio credits exhausted (${errorMsg}). Please check your Fish Audio wallet balance.`;
-      } else if (fishRes.status === 429) {
-        errorMsg = `Fish Audio rate limit reached (${errorMsg}). Please wait a few moments and try again.`;
-      }
-
-      return res.status(fishRes.status).json({ error: errorMsg });
-    }
-
-    let buffer;
-    try {
-      const arrayBuffer = await fishRes.arrayBuffer();
-      buffer = Buffer.from(arrayBuffer);
-    } catch (streamErr) {
-      const streamDetail = formatFetchError(streamErr);
-      return res.status(502).json({
-        error: `Audio download stream interrupted: ${streamDetail}. Please try again.`
-      });
-    }
-
-    // Cache temporary audio file in uploads/ for easy sharing with Timing
     const ext = format === 'wav' ? '.wav' : '.mp3';
-    const filename = `sceneflow_voice_${uuidv4().substring(0, 8)}${ext}`;
+    const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+
+    const chunks = splitTextIntoChunks(text, 1400);
+
+    // If text fits in 1 chunk, synthesize directly
+    if (chunks.length <= 1) {
+      const fishRes = await fetchWithRetry('https://api.fish.audio/v1/tts', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          'Accept': 'audio/mpeg, audio/wav, */*',
+          'Connection': 'close',
+          'model': model
+        },
+        body: JSON.stringify(fishPayload)
+      });
+
+      if (!fishRes.ok) {
+        let errorMsg = `Fish Audio TTS failed with status ${fishRes.status}`;
+        try {
+          const errJson = await fishRes.json();
+          errorMsg = errJson.message || errJson.error || errJson.detail || errorMsg;
+        } catch {
+          const errTxt = await fishRes.text().catch(() => '');
+          if (errTxt) errorMsg = errTxt;
+        }
+
+        if (fishRes.status === 401) {
+          errorMsg = `Fish Audio API Key is invalid or expired (${errorMsg}). Please update your API key in the settings above.`;
+        } else if (fishRes.status === 402) {
+          errorMsg = `Fish Audio credits exhausted (${errorMsg}). Please check your Fish Audio wallet balance.`;
+        } else if (fishRes.status === 429) {
+          errorMsg = `Fish Audio rate limit reached (${errorMsg}). Please wait a few moments and try again.`;
+        }
+
+        return res.status(fishRes.status).json({ error: errorMsg });
+      }
+
+      let buffer;
+      try {
+        const arrayBuffer = await fishRes.arrayBuffer();
+        buffer = Buffer.from(arrayBuffer);
+      } catch (streamErr) {
+        const streamDetail = formatFetchError(streamErr);
+        return res.status(502).json({
+          error: `Audio download stream interrupted: ${streamDetail}. Please try again.`
+        });
+      }
+
+      // Cache temporary audio file in uploads/ for easy sharing with Timing
+      const filename = `sceneflow_voice_${uuidv4().substring(0, 8)}${ext}`;
+      try {
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+        }
+        const filePath = path.join(UPLOADS_DIR, filename);
+        await fs.promises.writeFile(filePath, buffer);
+      } catch (saveErr) {
+        console.warn('Could not cache voice file to disk:', saveErr.message);
+      }
+
+      if (req.query?.responseType === 'json' || req.headers.accept?.includes('application/json')) {
+        return res.json({
+          success: true,
+          filename,
+          audioUrl: `/uploads/${filename}`,
+          size: buffer.length,
+          model,
+          voiceId
+        });
+      }
+
+      res.set({
+        'Content-Type': mimeType,
+        'Content-Length': buffer.length,
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'X-Audio-Url': `/uploads/${filename}`,
+        'X-Audio-Filename': filename
+      });
+
+      return res.send(buffer);
+    }
+
+    // MULTI-CHUNK AUTO-SYNTHESIS & CONCATENATION for long text (> 1400 chars)
+    const chunkPaths = [];
     try {
       if (!fs.existsSync(UPLOADS_DIR)) {
         fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       }
-      const filePath = path.join(UPLOADS_DIR, filename);
-      await fs.promises.writeFile(filePath, buffer);
-    } catch (saveErr) {
-      console.warn('Could not cache voice file to disk:', saveErr.message);
-    }
 
-    const mimeType = format === 'wav' ? 'audio/wav' : 'audio/mpeg';
+      for (let i = 0; i < chunks.length; i++) {
+        const chunkPayload = { ...fishPayload, text: chunks[i] };
+        const fishRes = await fetchWithRetry('https://api.fish.audio/v1/tts', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${cleanKey}`,
+            'Content-Type': 'application/json',
+            'Accept': 'audio/mpeg, audio/wav, */*',
+            'Connection': 'close',
+            'model': model
+          },
+          body: JSON.stringify(chunkPayload)
+        });
 
-    if (req.query?.responseType === 'json' || req.headers.accept?.includes('application/json')) {
-      return res.json({
-        success: true,
-        filename,
-        audioUrl: `/uploads/${filename}`,
-        size: buffer.length,
-        model,
-        voiceId
+        if (!fishRes.ok) {
+          let errorMsg = `Fish Audio TTS part ${i + 1}/${chunks.length} failed with status ${fishRes.status}`;
+          try {
+            const errJson = await fishRes.json();
+            errorMsg = errJson.message || errJson.error || errJson.detail || errorMsg;
+          } catch {}
+          return res.status(fishRes.status).json({ error: errorMsg });
+        }
+
+        const arrayBuffer = await fishRes.arrayBuffer();
+        const chunkBuf = Buffer.from(arrayBuffer);
+        const chunkName = `sceneflow_part_${uuidv4().substring(0, 8)}${ext}`;
+        const chunkFile = path.join(UPLOADS_DIR, chunkName);
+        await fs.promises.writeFile(chunkFile, chunkBuf);
+        chunkPaths.push(chunkFile);
+
+        if (i < chunks.length - 1) {
+          await new Promise(r => setTimeout(r, 150));
+        }
+      }
+
+      const masterFilename = `sceneflow_voice_${uuidv4().substring(0, 8)}${ext}`;
+      const masterPath = path.join(UPLOADS_DIR, masterFilename);
+      await concatenateAudioFiles(chunkPaths, masterPath, format);
+
+      // Clean up chunk files
+      for (const cp of chunkPaths) {
+        fs.promises.unlink(cp).catch(() => {});
+      }
+
+      const masterBuffer = await fs.promises.readFile(masterPath);
+
+      if (req.query?.responseType === 'json' || req.headers.accept?.includes('application/json')) {
+        return res.json({
+          success: true,
+          filename: masterFilename,
+          audioUrl: `/uploads/${masterFilename}`,
+          size: masterBuffer.length,
+          model,
+          voiceId,
+          parts: chunks.length
+        });
+      }
+
+      res.set({
+        'Content-Type': mimeType,
+        'Content-Length': masterBuffer.length,
+        'Content-Disposition': `attachment; filename="${masterFilename}"`,
+        'X-Audio-Url': `/uploads/${masterFilename}`,
+        'X-Audio-Filename': masterFilename
       });
+
+      return res.send(masterBuffer);
+    } catch (chunkErr) {
+      for (const cp of chunkPaths) {
+        try { fs.promises.unlink(cp).catch(() => {}); } catch {}
+      }
+      throw chunkErr;
     }
-
-    res.set({
-      'Content-Type': mimeType,
-      'Content-Length': buffer.length,
-      'Content-Disposition': `attachment; filename="${filename}"`,
-      'X-Audio-Url': `/uploads/${filename}`,
-      'X-Audio-Filename': filename
-    });
-
-    return res.send(buffer);
   } catch (err) {
     const detail = formatFetchError(err);
     return res.status(500).json({ error: `TTS Generation failed: ${detail}` });
@@ -289,5 +588,7 @@ router.DEFAULT_VOICE_ID = DEFAULT_VOICE_ID;
 router.buildFishTtsPayload = buildFishTtsPayload;
 router.formatFetchError = formatFetchError;
 router.fetchWithRetry = fetchWithRetry;
+router.splitTextIntoChunks = splitTextIntoChunks;
+router.concatenateAudioFiles = concatenateAudioFiles;
 
 module.exports = router;

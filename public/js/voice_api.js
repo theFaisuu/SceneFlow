@@ -43,7 +43,82 @@ export async function testFishApiKey(apiKey) {
 }
 
 /**
+ * Splits large text into natural, sentence-aware chunks (max ~1400 chars).
+ * Splits at paragraphs -> sentences (.!?) -> clauses (,;:) -> whitespace.
+ * @param {string} text
+ * @param {number} [maxChunkSize=1400]
+ * @returns {string[]}
+ */
+export function splitTextIntoChunks(text, maxChunkSize = 1400) {
+  if (!text || typeof text !== 'string') return [];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxChunkSize) return [trimmed];
+
+  const paragraphs = trimmed.split(/\n+/).map(p => p.trim()).filter(Boolean);
+  const chunks = [];
+  let currentChunk = '';
+
+  function pushChunk(str) {
+    const s = str.trim();
+    if (s) chunks.push(s);
+  }
+
+  function addPiece(piece) {
+    if (!piece) return;
+    if (piece.length > maxChunkSize) {
+      const words = piece.split(/\s+/).filter(Boolean);
+      for (const word of words) {
+        if (!currentChunk) {
+          currentChunk = word;
+        } else if ((currentChunk + ' ' + word).length <= maxChunkSize) {
+          currentChunk += ' ' + word;
+        } else {
+          pushChunk(currentChunk);
+          currentChunk = word;
+        }
+      }
+      return;
+    }
+
+    if (!currentChunk) {
+      currentChunk = piece;
+    } else if ((currentChunk + ' ' + piece).length <= maxChunkSize) {
+      currentChunk += ' ' + piece;
+    } else {
+      pushChunk(currentChunk);
+      currentChunk = piece;
+    }
+  }
+
+  for (const para of paragraphs) {
+    if ((currentChunk + (currentChunk ? '\n\n' : '') + para).length <= maxChunkSize) {
+      currentChunk = currentChunk ? currentChunk + '\n\n' + para : para;
+    } else {
+      const rawSentences = para.split(/(?<=[.!?…])\s+/).map(s => s.trim()).filter(Boolean);
+      for (const sent of rawSentences) {
+        if (sent.length > maxChunkSize) {
+          const clauses = sent.split(/(?<=[,;:])\s+/).map(c => c.trim()).filter(Boolean);
+          for (const clause of clauses) {
+            addPiece(clause);
+          }
+        } else {
+          addPiece(sent);
+        }
+      }
+    }
+  }
+
+  if (currentChunk.trim()) {
+    pushChunk(currentChunk);
+  }
+
+  return chunks;
+}
+
+/**
  * Synthesizes text into audio using Fish Audio API (model: s2.1-pro-free by default)
+ * Automatically chunks large texts (> 1400 chars) and stitches the parts seamlessly.
  * @param {object} params
  * @param {string} params.apiKey
  * @param {string} params.text
@@ -54,6 +129,7 @@ export async function testFishApiKey(apiKey) {
  * @param {number} [params.volume]
  * @param {number} [params.temperature]
  * @param {number} [params.topP]
+ * @param {Function} [params.onProgress] - ({ stage, current, total, percent, message })
  * @returns {Promise<{audioUrl: string, blobUrl: string, blob: Blob, filename: string}>}
  */
 export async function synthesizeSpeech({
@@ -65,7 +141,8 @@ export async function synthesizeSpeech({
   speed = 1.0,
   volume = 0.0,
   temperature = 0.7,
-  topP = 0.8
+  topP = 0.8,
+  onProgress = null
 }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Please enter and save your Fish Audio API key first.');
@@ -74,50 +151,169 @@ export async function synthesizeSpeech({
     throw new Error('Please enter text to synthesize.');
   }
 
-  let res;
-  try {
-    res = await fetch('/api/voice/tts', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        apiKey: apiKey.trim(),
-        text: text.trim(),
-        voiceId: String(voiceId || '').trim(),
-        model: String(model || 's2.1-pro-free').trim() || 's2.1-pro-free',
-        format: format || 'mp3',
-        speed: Number(speed) || 1.0,
-        volume: Number(volume) || 0.0,
-        temperature: Number(temperature),
-        top_p: Number(topP)
-      })
-    });
-  } catch (netErr) {
-    throw new Error(`Unable to reach SceneFlow local server: ${netErr.message || 'connection failed'}. Please make sure the server is running.`);
+  const cleanText = text.trim();
+  const chunks = splitTextIntoChunks(cleanText, 1400);
+
+  // Single chunk: direct fast synthesis
+  if (chunks.length <= 1) {
+    if (onProgress) {
+      onProgress({ stage: 'synthesizing', current: 1, total: 1, percent: 50, message: 'Synthesizing audio...' });
+    }
+
+    let res;
+    try {
+      res = await fetch('/api/voice/tts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          apiKey: apiKey.trim(),
+          text: cleanText,
+          voiceId: String(voiceId || '').trim(),
+          model: String(model || 's2.1-pro-free').trim() || 's2.1-pro-free',
+          format: format || 'mp3',
+          speed: Number(speed) || 1.0,
+          volume: Number(volume) || 0.0,
+          temperature: Number(temperature),
+          top_p: Number(topP)
+        })
+      });
+    } catch (netErr) {
+      throw new Error(`Unable to reach SceneFlow local server: ${netErr.message || 'connection failed'}. Please make sure the server is running.`);
+    }
+
+    if (!res.ok) {
+      let errorMsg = `Synthesis failed (${res.status})`;
+      try {
+        const errJson = await res.json();
+        errorMsg = errJson.error || errorMsg;
+      } catch {
+        const errTxt = await res.text().catch(() => '');
+        if (errTxt) errorMsg = errTxt;
+      }
+      throw new Error(errorMsg);
+    }
+
+    const serverAudioUrl = res.headers.get('X-Audio-Url') || '';
+    const filename = res.headers.get('X-Audio-Filename') || `sceneflow_voice_${Date.now()}.${format}`;
+    const blob = await res.blob();
+    const localBlobUrl = URL.createObjectURL(blob);
+
+    return {
+      audioUrl: serverAudioUrl || localBlobUrl,
+      blobUrl: localBlobUrl,
+      blob,
+      filename
+    };
   }
 
-  if (!res.ok) {
-    let errorMsg = `Synthesis failed (${res.status})`;
-    try {
-      const errJson = await res.json();
-      errorMsg = errJson.error || errorMsg;
-    } catch {
-      const errTxt = await res.text().catch(() => '');
-      if (errTxt) errorMsg = errTxt;
+  // Multi-chunk: chunk-by-chunk synthesis with live progress & stitching
+  const chunkFilenames = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const partNum = i + 1;
+    const pct = Math.round((i / chunks.length) * 88);
+    if (onProgress) {
+      onProgress({
+        stage: 'synthesizing',
+        current: partNum,
+        total: chunks.length,
+        percent: pct,
+        message: `Synthesizing part ${partNum} of ${chunks.length}...`
+      });
     }
+
+    let chunkRes;
+    let attempts = 0;
+    while (attempts < 2) {
+      attempts++;
+      try {
+        chunkRes = await fetch('/api/voice/tts?responseType=json', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify({
+            apiKey: apiKey.trim(),
+            text: chunks[i],
+            voiceId: String(voiceId || '').trim(),
+            model: String(model || 's2.1-pro-free').trim() || 's2.1-pro-free',
+            format: format || 'mp3',
+            speed: Number(speed) || 1.0,
+            volume: Number(volume) || 0.0,
+            temperature: Number(temperature),
+            top_p: Number(topP)
+          })
+        });
+
+        if (chunkRes.ok) break;
+
+        if (chunkRes.status === 429 && attempts < 2) {
+          await new Promise(r => setTimeout(r, 1500));
+          continue;
+        }
+      } catch (err) {
+        if (attempts >= 2) throw err;
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+
+    if (!chunkRes || !chunkRes.ok) {
+      let errorMsg = `Synthesis failed on part ${partNum} of ${chunks.length}`;
+      try {
+        const errJson = await chunkRes.json();
+        errorMsg = errJson.error || errorMsg;
+      } catch {}
+      throw new Error(errorMsg);
+    }
+
+    const chunkData = await chunkRes.json();
+    if (!chunkData.filename) {
+      throw new Error(`Part ${partNum} failed to generate an audio file.`);
+    }
+    chunkFilenames.push(chunkData.filename);
+
+    if (i < chunks.length - 1) {
+      await new Promise(r => setTimeout(r, 150));
+    }
+  }
+
+  // Stitching into master track
+  if (onProgress) {
+    onProgress({
+      stage: 'stitching',
+      current: chunks.length,
+      total: chunks.length,
+      percent: 92,
+      message: `Stitching ${chunks.length} parts into master track...`
+    });
+  }
+
+  const concatRes = await fetch('/api/voice/concat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filenames: chunkFilenames, format })
+  });
+
+  if (!concatRes.ok) {
+    let errorMsg = 'Failed to stitch audio parts together';
+    try {
+      const errJson = await concatRes.json();
+      errorMsg = errJson.error || errorMsg;
+    } catch {}
     throw new Error(errorMsg);
   }
 
-  const serverAudioUrl = res.headers.get('X-Audio-Url') || '';
-  const filename = res.headers.get('X-Audio-Filename') || `sceneflow_voice_${Date.now()}.${format}`;
-  const blob = await res.blob();
+  const concatData = await concatRes.json();
+  const audioFetchRes = await fetch(concatData.audioUrl);
+  const blob = await audioFetchRes.blob();
   const localBlobUrl = URL.createObjectURL(blob);
 
   return {
-    audioUrl: serverAudioUrl || localBlobUrl,
+    audioUrl: concatData.audioUrl || localBlobUrl,
     blobUrl: localBlobUrl,
     blob,
-    filename
+    filename: concatData.filename
   };
 }

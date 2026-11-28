@@ -425,3 +425,156 @@ test('routes_voice: fetchWithRetry retries transient network errors and surfaces
     global.fetch = realFetch;
   }
 });
+
+test('splitTextIntoChunks: correctly splits long text into sentence-aware parts without exceeding limit', () => {
+  const { splitTextIntoChunks } = require('../src/routes_voice');
+
+  // 1. Short text stays in 1 chunk
+  const short = 'The quick brown fox jumps over the lazy dog.';
+  assert.deepEqual(splitTextIntoChunks(short, 1400), [short]);
+  assert.deepEqual(splitTextIntoChunks('', 1400), []);
+  assert.deepEqual(splitTextIntoChunks(null, 1400), []);
+
+  // 2. Long script with paragraphs and sentences
+  const sentence = 'Federal agents moved in before sunrise to secure the entire area. ';
+  const longText = (sentence.repeat(30) + '\n\n' + sentence.repeat(30)).trim(); // ~3,900 chars
+  assert.ok(longText.length > 3500);
+
+  const chunks = splitTextIntoChunks(longText, 1400);
+  assert.ok(chunks.length >= 3, `Expected at least 3 chunks, got ${chunks.length}`);
+
+  for (const chunk of chunks) {
+    assert.ok(chunk.length <= 1400, `Chunk length ${chunk.length} exceeds 1400 chars`);
+    assert.ok(chunk.endsWith('.'), `Chunk should end at sentence punctuation: "${chunk.slice(-20)}"`);
+  }
+
+  // 3. Simulating 18,136 character script (from user request)
+  const paragraph = 'The water is warm, the bathroom is quiet, and you are finally alone. And then, out of nowhere, you are back in that argument. The one with your coworker last week. Maybe one that never even happened, just one you are sure is coming. Every line lands. Every comeback is sharp. You hear yourself say the exact thing you should have said. ';
+  const massiveScript = paragraph.repeat(55); // ~18,480 chars
+  const massiveChunks = splitTextIntoChunks(massiveScript, 1400);
+
+  assert.ok(massiveChunks.length >= 13, `Expected at least 13 chunks for ~18k script, got ${massiveChunks.length}`);
+  for (const mc of massiveChunks) {
+    assert.ok(mc.length <= 1400, `Massive script chunk exceeded 1400 chars: ${mc.length}`);
+    assert.ok(mc.length > 500, `Massive script chunk was unexpectedly tiny: ${mc.length}`);
+  }
+});
+
+test('routes_voice: /api/voice/concat validates inputs and concatenates audio files', async () => {
+  const router = require('../src/routes_voice');
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Missing filenames array returns 400
+    const badRes = await fetch(`${baseUrl}/api/voice/concat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert.equal(badRes.status, 400);
+
+    // 2. Prepare 2 mock chunk files in uploads/
+    const uploadsDir = path.join(__dirname, '..', 'uploads');
+    if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+    const chunk1 = `mock_chunk_1_${Date.now()}.mp3`;
+    const chunk2 = `mock_chunk_2_${Date.now()}.mp3`;
+    fs.writeFileSync(path.join(uploadsDir, chunk1), Buffer.from('AUDIO_PART_1_MOCK'));
+    fs.writeFileSync(path.join(uploadsDir, chunk2), Buffer.from('AUDIO_PART_2_MOCK'));
+
+    // 3. Call concat
+    const concatRes = await fetch(`${baseUrl}/api/voice/concat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filenames: [chunk1, chunk2],
+        format: 'mp3'
+      })
+    });
+
+    assert.equal(concatRes.status, 200);
+    const data = await concatRes.json();
+    assert.equal(data.success, true);
+    assert.equal(data.parts, 2);
+    assert.ok(data.filename.startsWith('sceneflow_voice_'));
+
+    const masterPath = path.join(uploadsDir, data.filename);
+    assert.ok(fs.existsSync(masterPath), 'Master audio file must exist');
+
+    // Chunks should be cleaned up
+    assert.equal(fs.existsSync(path.join(uploadsDir, chunk1)), false);
+    assert.equal(fs.existsSync(path.join(uploadsDir, chunk2)), false);
+
+    // Clean up master file
+    try { fs.unlinkSync(masterPath); } catch {}
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('routes_voice: /api/voice/tts auto-chunks long scripts (> 1400 chars) and returns stitched audio', async () => {
+  const router = require('../src/routes_voice');
+  const app = express();
+  app.use(express.json());
+  app.use(router);
+
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const realFetch = global.fetch;
+  const chunkCalls = [];
+
+  try {
+    global.fetch = async (url, opts) => {
+      if (String(url).startsWith('https://api.fish.audio/v1/tts')) {
+        const body = JSON.parse(opts.body);
+        chunkCalls.push(body);
+        return new Response(Buffer.from(`MOCK_CHUNK_${chunkCalls.length}_AUDIO`), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' }
+        });
+      }
+      return realFetch(url, opts);
+    };
+
+    // Long script: ~3,500 chars (will be 3 chunks)
+    const para = 'The water is warm and the night is quiet. Everything is peaceful and calm right here. ';
+    const longText = para.repeat(42);
+
+    const res = await realFetch(`${baseUrl}/api/voice/tts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json'
+      },
+      body: JSON.stringify({
+        apiKey: 'fa_live_test_multi_chunk',
+        text: longText
+      })
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.ok(data.parts >= 3, `Expected at least 3 parts, got ${data.parts}`);
+    assert.equal(chunkCalls.length, data.parts);
+
+    const uploadsDir = path.join(__dirname, '..', 'uploads');
+    const masterFile = path.join(uploadsDir, data.filename);
+    assert.ok(fs.existsSync(masterFile), 'Stitched master audio file should exist');
+
+    try { fs.unlinkSync(masterFile); } catch {}
+  } finally {
+    global.fetch = realFetch;
+    await new Promise(resolve => server.close(resolve));
+  }
+});
