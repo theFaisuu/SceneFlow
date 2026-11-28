@@ -210,6 +210,7 @@ export async function synthesizeSpeech({
 
   // Multi-chunk: chunk-by-chunk synthesis with live progress & stitching
   const chunkFilenames = [];
+  const chunkUrls = [];
   for (let i = 0; i < chunks.length; i++) {
     const partNum = i + 1;
     const pct = Math.round((i / chunks.length) * 88);
@@ -273,6 +274,7 @@ export async function synthesizeSpeech({
       throw new Error(`Part ${partNum} failed to generate an audio file.`);
     }
     chunkFilenames.push(chunkData.filename);
+    chunkUrls.push(chunkData.audioUrl || `/uploads/${chunkData.filename}`);
 
     if (i < chunks.length - 1) {
       await new Promise(r => setTimeout(r, 150));
@@ -296,12 +298,49 @@ export async function synthesizeSpeech({
     body: JSON.stringify({ filenames: chunkFilenames, format })
   });
 
+  // Fallback: if an un-restarted local server returns 404 for /api/voice/concat, stitch MP3 frames in browser
+  if (concatRes.status === 404 && format !== 'wav') {
+    const cleanParts = await Promise.all(chunkUrls.map(async (url, idx) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`Failed to fetch chunk ${idx + 1} for stitching (${r.status})`);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let start = 0;
+      if (idx > 0 && bytes.length >= 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+        const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+        const footer = (bytes[5] & 0x10) ? 10 : 0;
+        start = Math.min(bytes.length, 10 + tagSize + footer);
+      }
+      let end = bytes.length;
+      if (idx < chunkUrls.length - 1 && end - start > 128 &&
+          bytes[end - 128] === 0x54 && bytes[end - 127] === 0x41 && bytes[end - 126] === 0x47) {
+        end -= 128;
+      }
+      return bytes.subarray(start, end);
+    }));
+
+    const blob = new Blob(cleanParts, { type: 'audio/mpeg' });
+    const localBlobUrl = URL.createObjectURL(blob);
+    const filename = `sceneflow_voice_${Date.now()}.mp3`;
+    return {
+      audioUrl: localBlobUrl,
+      blobUrl: localBlobUrl,
+      blob,
+      filename
+    };
+  }
+
   if (!concatRes.ok) {
-    let errorMsg = 'Failed to stitch audio parts together';
+    let errorMsg = `Failed to stitch audio parts together (${concatRes.status})`;
     try {
       const errJson = await concatRes.json();
       errorMsg = errJson.error || errorMsg;
-    } catch {}
+    } catch {
+      const errTxt = await concatRes.text().catch(() => '');
+      if (errTxt && errTxt.length < 200) errorMsg = `${errorMsg}: ${errTxt}`;
+    }
+    if (concatRes.status === 404) {
+      errorMsg = 'Server update required for WAV stitching (/api/voice/concat returned 404). Please restart Start_SceneFlow.cmd and try again.';
+    }
     throw new Error(errorMsg);
   }
 
