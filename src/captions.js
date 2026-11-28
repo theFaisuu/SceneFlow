@@ -405,16 +405,15 @@ function buildBoxHighlightDialogues(validLines, {
   const metrics = getFontMetrics(fontname);
   const scale = fontsize / metrics.span;
   const capH = metrics.capHeight * scale;
-  const descPx = Math.abs(metrics.descender) * scale;
+  const descPx = (metrics.descenderSpan ?? Math.abs(metrics.descender)) * scale;
   const spaceW = metrics.measureTextUnits(' ') * scale;
 
-  // Fixed inter-word spacing + slightly inset horizontal pill padding so every word
-  // remains 100% stationary across the entire line while the pill glides word-to-word.
-  const padX = Math.round(fontsize * 0.095);
-  const padTop = Math.round(fontsize * 0.085);
-  const pillBottomBelowBase = Math.round(descPx * 0.56);
-  const wordGap = Math.round(Math.max(spaceW * 1.15, fontsize * 0.22));
-  const radius = Math.round(fontsize * 0.12);
+  // Exact native font space width so spacing matches preview 1:1 while keeping every word locked
+  const padX = Math.round(fontsize * 0.06);
+  const padTop = Math.round(fontsize * 0.065);
+  const pillBottomBelowBase = Math.round(fontsize * 0.16);
+  const wordGap = spaceW;
+  const radius = Math.round(fontsize * 0.10);
   const lineHeight = Math.round(fontsize * 1.12);
 
   const centerX = Math.round(((position?.x ?? 50) / 100) * videoWidth);

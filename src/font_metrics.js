@@ -77,9 +77,15 @@ function parseSfntMetrics(fontPath) {
 
   let capHeight = Math.round(unitsPerEm * 0.7);
   let xHeight = Math.round(unitsPerEm * 0.52);
+  let winAsc = 0;
+  let winDesc = 0;
   if (tables['OS/2']) {
     const os2Off = tables['OS/2'].offset;
     const ver = buf.readUInt16BE(os2Off);
+    if (os2Off + 78 <= buf.length) {
+      winAsc = buf.readUInt16BE(os2Off + 74);
+      winDesc = buf.readUInt16BE(os2Off + 76);
+    }
     if (ver >= 2 && os2Off + 90 <= buf.length) {
       const xh = buf.readInt16BE(os2Off + 86);
       const ch = buf.readInt16BE(os2Off + 88);
@@ -149,12 +155,18 @@ function parseSfntMetrics(fontPath) {
     return buf.readUInt16BE(hmtxOff + idx * 4);
   }
 
-  const span = Math.max(1, ascender - descender);
+  // libass (DirectWrite/GDI) scales Fontsize by OS/2 usWinAscent + usWinDescent when present
+  const winSpan = winAsc + winDesc;
+  const span = winSpan > 0 ? winSpan : Math.max(1, ascender - descender);
+  const descenderSpan = winDesc > 0 ? winDesc : Math.abs(descender);
   return {
     unitsPerEm,
     ascender,
     descender,
+    winAsc,
+    winDesc,
     span,
+    descenderSpan,
     capHeight,
     xHeight,
     measureTextUnits(str) {
@@ -184,7 +196,8 @@ function getFontMetrics(fontname) {
       unitsPerEm: 1000,
       ascender: 1050,
       descender: -350,
-      span: 1400,
+      span: 1762,
+      descenderSpan: 627,
       capHeight: 709,
       xHeight: 561,
       measureTextUnits(str) {
