@@ -2117,6 +2117,7 @@ async function startExport() {
   if ($('render-progress-val')) $('render-progress-val').textContent = '0%';
   if ($('render-status-text')) $('render-status-text').textContent = 'Starting render…';
   if ($('render-eta-text')) $('render-eta-text').textContent = 'ETA: calculating…';
+  if ($('render-hardware-text')) $('render-hardware-text').textContent = 'High-Speed Render';
 
   state.exportStartTime = Date.now();
 
@@ -2161,11 +2162,11 @@ async function startExport() {
       if ($('progress-stage')) $('progress-stage').textContent = data.stage || '';
       if ($('render-progress-bar')) $('render-progress-bar').style.width = `${pct}%`;
       if ($('render-progress-val')) $('render-progress-val').textContent = `${pct}%`;
-      if ($('render-status-text')) $('render-status-text').textContent = data.stage || 'Rendering frames…';
+      if ($('render-status-text')) $('render-status-text').textContent = data.detail || data.stage || 'Rendering frames…';
 
       if (pct > 0 && pct < 100) {
         const elapsed = (Date.now() - state.exportStartTime) / 1000;
-        const etaSec = Math.round((elapsed / pct) * (100 - pct));
+        const etaSec = Math.max(1, Math.round((elapsed / pct) * (100 - pct)));
         const etaStr = `ETA: ${formatTime(etaSec)}`;
         if ($('progress-eta')) $('progress-eta').textContent = etaStr;
         if ($('render-eta-text')) $('render-eta-text').textContent = etaStr;
@@ -2248,6 +2249,7 @@ function showExportDone(data, resetPlayerCb, trackUrlCb) {
       : 'Render completed successfully!';
   }
   if ($('render-eta-text')) $('render-eta-text').textContent = `Done in ${elapsed}s (${mb} MB)`;
+  if ($('render-hardware-text') && data.encoder) $('render-hardware-text').textContent = data.encoder;
   if ($('render-complete-actions')) $('render-complete-actions').classList.remove('hidden');
   if ($('btn-close-modal')) {
     $('btn-close-modal').classList.remove('hidden');

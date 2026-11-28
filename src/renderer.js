@@ -240,6 +240,7 @@ async function render(job, onProgress, jobId) {
   const { w, h } = RESOLUTION[videoSize] || RESOLUTION['1080p'];
   const { crf, bitrate } = QUALITY_PRESETS[quality] || QUALITY_PRESETS.youtube;
   const { encoder } = probeEncoder();
+  const hasSubtitles = Boolean(assFile && fs.existsSync(assFile));
 
   // Ensure temp dir exists
   if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
@@ -335,7 +336,9 @@ async function render(job, onProgress, jobId) {
     args.push('-map', '[outv]');
     args.push('-c:v', encoder);
     if (encoder === 'libx264') {
-      args.push('-crf', String(crf), '-preset', 'veryfast');
+      args.push('-crf', String(crf), '-preset', 'veryfast', '-threads', '0');
+    } else if (encoder === 'h264_nvenc') {
+      args.push('-b:v', bitrate, '-preset', 'fast', '-rc', 'vbr');
     } else {
       args.push('-b:v', bitrate);
     }
@@ -345,7 +348,8 @@ async function render(job, onProgress, jobId) {
     args.push(segPath);
 
     const batchProgress = (pct) => {
-      const overall = Math.round((bIdx / batches.length) * 70 + (pct / 100) * (70 / batches.length));
+      const segMax = hasSubtitles ? 50 : 80;
+      const overall = Math.round((bIdx / batches.length) * segMax + (pct / 100) * (segMax / batches.length));
       progress('Rendering', overall, `Batch ${bIdx + 1}/${batches.length}`);
     };
 
@@ -354,7 +358,7 @@ async function render(job, onProgress, jobId) {
     await runFfmpeg(args, batchDuration, (pct) => batchProgress(pct), jobId);
   }
 
-  progress('Concatenating', 72, 'Joining segments...');
+  progress('Concatenating', hasSubtitles ? 52 : 82, 'Joining segments...');
 
   // ── Step 3: Concat all segments ─────────────────────────────────────────
   const concatListPath = path.join(tempDir, 'concat.txt');
@@ -370,7 +374,7 @@ async function render(job, onProgress, jobId) {
   ];
   await runFfmpeg(concatArgs, totalDuration, null, jobId);
 
-  progress('Audio', 80, 'Mixing audio...');
+  progress('Audio', hasSubtitles ? 55 : 85, 'Mixing audio...');
 
   // ── Step 4: Mix audio + captions → final output ─────────────────────────
   const finalArgs = ['-y'];
@@ -389,7 +393,6 @@ async function render(job, onProgress, jobId) {
     audioInputCount++;
   }
 
-  const hasSubtitles = assFile && fs.existsSync(assFile);
   const filterParts = [];
   let videoMap = '0:v';
   let audioMap = null;
@@ -402,15 +405,22 @@ async function render(job, onProgress, jobId) {
     videoMap = '[vout]';
   }
 
+  const durFixed = Math.max(0.1, Number(totalDuration.toFixed(3)));
+
   if (audioInputCount === 2) {
     const voiceover_idx = 1;
     const music_idx = 2;
     filterParts.push(
-      `[${voiceover_idx}:a]apad[vo];[${music_idx}:a]volume=${musicVolume}[music];[vo][music]amix=inputs=2:duration=first[aout]`
+      `[${voiceover_idx}:a]atrim=0:${durFixed},apad=whole_dur=${durFixed},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[vo]`,
+      `[${music_idx}:a]atrim=0:${durFixed},volume=${musicVolume},apad=whole_dur=${durFixed},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[music]`,
+      `[vo][music]amix=inputs=2:duration=first:dropout_transition=0[aout]`
     );
     audioMap = '[aout]';
   } else if (audioInputCount === 1) {
-    audioMap = '1:a';
+    filterParts.push(
+      `[1:a]atrim=0:${durFixed},apad=whole_dur=${durFixed},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]`
+    );
+    audioMap = '[aout]';
   }
 
   if (filterParts.length > 0) {
@@ -424,7 +434,9 @@ async function render(job, onProgress, jobId) {
   if (hasSubtitles) {
     finalArgs.push('-c:v', encoder);
     if (encoder === 'libx264') {
-      finalArgs.push('-crf', String(crf), '-preset', 'fast');
+      finalArgs.push('-crf', String(crf), '-preset', 'veryfast', '-threads', '0');
+    } else if (encoder === 'h264_nvenc') {
+      finalArgs.push('-b:v', bitrate, '-preset', 'fast', '-rc', 'vbr');
     } else {
       finalArgs.push('-b:v', bitrate);
     }
@@ -438,16 +450,18 @@ async function render(job, onProgress, jobId) {
   // Audio codec
   if (audioInputCount > 0) {
     finalArgs.push('-c:a', 'aac', '-b:a', '192k');
-    if (voiceoverMode === 'cut') {
-      finalArgs.push('-t', String(totalDuration));
-    }
   }
 
+  // Constrain total duration precisely to avoid any trailing infinite audio padding
+  finalArgs.push('-t', String(durFixed));
   finalArgs.push('-movflags', '+faststart');
   finalArgs.push(outputPath);
 
   await runFfmpeg(finalArgs, totalDuration, (pct) => {
-    progress('Finalizing', 80 + Math.round(pct * 0.18), hasSubtitles ? 'Burning captions & muxing audio...' : 'Muxing audio...');
+    const finalStart = hasSubtitles ? 55 : 85;
+    const finalSpan = hasSubtitles ? 43 : 13;
+    const currentPct = Math.min(98, finalStart + Math.round((pct / 100) * finalSpan));
+    progress('Finalizing', currentPct, hasSubtitles ? 'Burning captions & muxing audio...' : 'Muxing audio...');
   }, jobId);
 
   let finalOutput = outputPath;
