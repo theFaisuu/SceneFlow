@@ -1043,20 +1043,54 @@ input[type=range] {
   text-shadow: 4px 4px 0px #000000, 0 0 14px rgba(255, 255, 0, 0.6);
 }
 
-/* Theme: soft-ai (remotion-captions-themes/soft-ai.tsx) */
+/* Theme: soft-fade / soft-ai */
+.caption-word.theme-soft-fade,
 .caption-word.theme-soft-ai {
-  font-family: "Outfit", sans-serif;
+  font-family: inherit;
   font-weight: 800;
-  letter-spacing: -0.03em;
-  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  text-transform: none;
+  color: #ffffff;
+  opacity: 0.45;
+  -webkit-text-stroke: 1.5px rgba(0, 0, 0, 0.45);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.15s ease, color 0.15s ease;
+  transform: none !important;
 }
+.caption-word.word-inactive.theme-soft-fade,
 .caption-word.word-inactive.theme-soft-ai {
-  opacity: 0.6;
+  opacity: 0.45 !important;
+  transform: none !important;
 }
+.caption-word.word-active.theme-soft-fade,
 .caption-word.word-active.theme-soft-ai {
-  color: #F59E0B !important;
-  transform: scale(1.08);
-  text-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+  opacity: 1 !important;
+  color: #ffffff !important;
+  -webkit-text-stroke: 2.5px #000000 !important;
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0px #000000, 0 4px 14px rgba(255, 255, 255, 0.4) !important;
+  transform: none !important;
+}
+
+/* Theme: electric-cyan */
+.caption-word.theme-electric-cyan,
+.caption-word.theme-cyan {
+  font-family: inherit;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px #000000;
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0px #000000, 0 4px 12px rgba(0, 0, 0, 0.8);
+  transform: none !important;
+}
+.caption-word.word-active.theme-electric-cyan,
+.caption-word.word-active.theme-cyan {
+  color: #00f5ff !important;
+  -webkit-text-stroke: 2.5px #000000 !important;
+  paint-order: stroke fill;
+  transform: none !important;
+  text-shadow: 2px 2px 0px #000000, 0 0 16px rgba(0, 245, 255, 0.8) !important;
 }
 
 /* Theme: gaming-stream (remotion-captions-themes/gaming-stream.tsx) */
@@ -1110,13 +1144,14 @@ input[type=range] {
   -webkit-text-stroke: 2.5px #000000;
   paint-order: stroke fill;
   text-shadow: 2px 2px 0px #000000, 0 4px 12px rgba(0, 0, 0, 0.8);
+  transform: none !important;
 }
 .caption-word.word-active.theme-bold-highlight,
 .caption-word.word-active.theme-poppin {
   color: #facc15 !important;
-  -webkit-text-stroke: 2.5px #000000;
+  -webkit-text-stroke: 2.5px #000000 !important;
   paint-order: stroke fill;
-  transform: scale(1.12);
+  transform: none !important;
   text-shadow: 2px 2px 0px #000000, 0 0 14px rgba(250, 204, 21, 0.7);
 }
 

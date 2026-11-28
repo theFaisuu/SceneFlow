@@ -221,6 +221,30 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
+    'soft-fade': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: '&H75FFFFFF', SecondaryColour: '&H00FFFFFF',
+      OutlineColour: '&H75000000', Outline: Math.round(defaultOutline * 0.9), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    'soft-ai': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: '&H75FFFFFF', SecondaryColour: '&H00FFFFFF',
+      OutlineColour: '&H75000000', Outline: Math.round(defaultOutline * 0.9), Shadow: 0, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    'electric-cyan': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: '&H00FFF500',
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    cyan: {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: '&H00FFF500',
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
     pupcaps: {
       Fontname: 'Inter 24pt', Fontsize: scaledSize,
       PrimaryColour: assColor, SecondaryColour: assYellow,
@@ -283,7 +307,7 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   if (font && String(font).trim()) {
     const f = String(font).trim();
     if (f === 'Poppins') {
-      selectedStyle.Fontname = (style === 'poppins-lower' || style === 'pop-lower' || style === 'box-highlight' || style === 'badge' || style === 'hustle') ? 'Poppins ExtraBold' : 'Poppins Black';
+      selectedStyle.Fontname = (style === 'poppins-lower' || style === 'pop-lower' || style === 'box-highlight' || style === 'badge' || style === 'hustle' || style === 'soft-fade' || style === 'soft-ai' || style === 'electric-cyan' || style === 'cyan') ? 'Poppins ExtraBold' : 'Poppins Black';
     } else if (f === 'Inter') {
       selectedStyle.Fontname = 'Inter 24pt';
     } else {
@@ -421,6 +445,8 @@ function generateASS(words, options = {}) {
   let dialogues = '';
 
   const STYLE_HIGHLIGHTS = {
+    'electric-cyan': { color: '&H00FFF500', scale: 100 },
+    'cyan': { color: '&H00FFF500', scale: 100 },
     'bold-highlight': { color: '&H0000FFFF', scale: 100 },
     'poppin': { color: '&H0000FFFF', scale: 100 },
     'beast': { color: '&H0000FFFF', scale: 108 },
@@ -437,7 +463,8 @@ function generateASS(words, options = {}) {
   const uppercaseStyles = [
     'bold', 'bold-highlight', 'poppin', 'poppin-clean',
     'beast', 'mrbeast', 'hustle', 'simple-one-word',
-    'aarit', 'gaming-stream', 'tiktok', 'hormozi'
+    'aarit', 'gaming-stream', 'tiktok', 'hormozi',
+    'electric-cyan', 'cyan'
   ];
 
   if (style === 'simple-one-word') {
@@ -464,6 +491,32 @@ function generateASS(words, options = {}) {
           const textParts = chunk.map((w, j) => {
             if (j === i) {
               return `{\\rBoxWord}${w.word}{\\rDefault}`;
+            }
+            return w.word;
+          });
+
+          dialogues += `Dialogue: 0,${toASSTime(wStart)},${toASSTime(wEnd)},Default,,0,0,0,,${textParts.join(' ')}\n`;
+        }
+      }
+    }
+  } else if (style === 'soft-fade' || style === 'soft-ai') {
+    // Soft Fade: Inactive words are soft/faded, active word pops 100% solid white
+    for (const line of validLines) {
+      const chunks = chunkWords(line.words, wordsPerLine);
+      for (const chunk of chunks) {
+        if (!chunk.length) continue;
+        const chunkStart = chunk[0].startSec;
+        const chunkEnd = chunk[chunk.length - 1].endSec;
+
+        for (let i = 0; i < chunk.length; i++) {
+          const wActive = chunk[i];
+          const wStart = (i === 0) ? chunkStart : wActive.startSec;
+          const wEnd = (i === chunk.length - 1) ? chunkEnd : wActive.endSec;
+          if (wEnd <= wStart) continue;
+
+          const textParts = chunk.map((w, j) => {
+            if (j === i) {
+              return `{\\c&H00FFFFFF&\\alpha&H00&}${w.word}{\\c&H75FFFFFF&\\alpha&H75&}`;
             }
             return w.word;
           });
