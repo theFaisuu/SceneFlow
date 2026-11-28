@@ -789,8 +789,8 @@ input[type=range] {
   background: #090a0f;
   color: #22c55e;
   border: 1px solid #22c55e;
-  font-weight: 900;
-  font-style: italic;
+  font-weight: 800;
+  font-style: normal;
 }
 
 .tpl-grape {
@@ -963,20 +963,24 @@ input[type=range] {
   opacity: 0.45;
 }
 
-/* Theme: hustle (remotion-captions-themes/hustle.tsx) */
+/* Theme: hustle / kinetic pulse */
 .caption-word.theme-hustle {
-  font-family: "Montserrat", "Arial Black", sans-serif;
+  margin: 0 0.28em;
+  font-family: inherit;
   font-weight: 900;
-  font-style: italic;
+  font-style: normal !important;
   text-transform: uppercase;
-  -webkit-text-stroke: 3px #000000;
-  text-shadow: 3px 3px 0px #000000;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px #000000;
   paint-order: stroke fill;
+  text-shadow: 2px 2px 0px #000000, 0 3px 10px rgba(0, 0, 0, 0.7);
+  transition: transform 0.12s ease-out, color 0.12s ease-out;
 }
 .caption-word.word-active.theme-hustle {
   color: #22c55e !important;
-  transform: scale(1.18);
-  text-shadow: 3px 3px 0 #000, 0 0 12px rgba(34, 197, 94, 0.7);
+  -webkit-text-stroke: 2.5px #000000 !important;
+  transform: scale(1.08) translateY(-2px);
+  text-shadow: 2px 2px 0px #000000, 0 0 14px rgba(34, 197, 94, 0.6);
 }
 
 /* Theme: grape (remotion-captions-themes/grape.tsx) */
@@ -990,6 +994,31 @@ input[type=range] {
   color: #fde047 !important;
   transform: scale(1.12);
   text-shadow: 0 0 10px rgba(253, 224, 71, 0.8);
+}
+
+/* Theme: box-highlight (Attached Yellow Box / Badge style) */
+.caption-word.theme-box-highlight {
+  font-family: inherit;
+  font-weight: 800;
+  text-transform: none !important;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px #000000;
+  paint-order: stroke fill;
+  text-shadow: 2px 2px 0px #000000, 0 3px 10px rgba(0, 0, 0, 0.7);
+  opacity: 1 !important;
+  transform: none;
+  transition: background-color 0.15s ease-out, transform 0.15s ease-out;
+}
+.caption-word.word-active.theme-box-highlight {
+  background-color: #fadc4c !important;
+  color: #000000 !important;
+  -webkit-text-stroke: 0px transparent !important;
+  text-shadow: none !important;
+  padding: 2px 8px;
+  border-radius: 6px;
+  display: inline-block;
+  transform: scale(1.04);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 /* Theme: beast (remotion-captions-themes/beast.tsx) */

@@ -191,6 +191,18 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
       OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
+    'box-highlight': {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA',
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
+    badge: {
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: '&H004CDCFA',
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
+      MarginV: marginV,
+    },
     beast: {
       Fontname: 'Arial Black', Fontsize: Math.round(scaledSize * 1.05),
       PrimaryColour: assColor, SecondaryColour: assYellow,
@@ -204,9 +216,9 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
       MarginV: marginV,
     },
     hustle: {
-      Fontname: 'Arial Black', Fontsize: scaledSize,
-      PrimaryColour: assColor, SecondaryColour: '&H0066FF00',
-      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: -1, Alignment: 2,
+      Fontname: 'Poppins ExtraBold', Fontsize: scaledSize,
+      PrimaryColour: assColor, SecondaryColour: '&H005EC522',
+      OutlineColour: assBlack, Outline: defaultOutline, Shadow: defaultShadow, Bold: 0, Italic: 0, Alignment: 2,
       MarginV: marginV,
     },
     pupcaps: {
@@ -271,7 +283,7 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   if (font && String(font).trim()) {
     const f = String(font).trim();
     if (f === 'Poppins') {
-      selectedStyle.Fontname = (style === 'poppins-lower' || style === 'pop-lower') ? 'Poppins ExtraBold' : 'Poppins Black';
+      selectedStyle.Fontname = (style === 'poppins-lower' || style === 'pop-lower' || style === 'box-highlight' || style === 'badge' || style === 'hustle') ? 'Poppins ExtraBold' : 'Poppins Black';
     } else if (f === 'Inter') {
       selectedStyle.Fontname = 'Inter 24pt';
     } else {
@@ -413,7 +425,7 @@ function generateASS(words, options = {}) {
     'poppin': { color: '&H0000FFFF', scale: 100 },
     'beast': { color: '&H0000FFFF', scale: 108 },
     'mrbeast': { color: '&H0000FFFF', scale: 108 },
-    'hustle': { color: '&H0066FF00', scale: 105 },
+    'hustle': { color: '&H005EC522', scale: 104 },
     'pupcaps': { color: '&H0000FFFF', scale: 100 },
     'podcast': { color: '&H0076E600', scale: 100 },
     'aarit': { color: '&H00F97316', scale: 105 },
@@ -432,6 +444,32 @@ function generateASS(words, options = {}) {
     for (const line of validLines) {
       for (const w of line.words) {
         dialogues += `Dialogue: 0,${toASSTime(w.startSec)},${toASSTime(w.endSec)},Default,,0,0,0,,${w.word.toUpperCase()}\n`;
+      }
+    }
+  } else if (style === 'box-highlight' || style === 'badge') {
+    // Dynamic Active-Word Yellow Box / Badge style matching user reference!
+    for (const line of validLines) {
+      const chunks = chunkWords(line.words, wordsPerLine);
+      for (const chunk of chunks) {
+        if (!chunk.length) continue;
+        const chunkStart = chunk[0].startSec;
+        const chunkEnd = chunk[chunk.length - 1].endSec;
+
+        for (let i = 0; i < chunk.length; i++) {
+          const wActive = chunk[i];
+          const wStart = (i === 0) ? chunkStart : wActive.startSec;
+          const wEnd = (i === chunk.length - 1) ? chunkEnd : wActive.endSec;
+          if (wEnd <= wStart) continue;
+
+          const textParts = chunk.map((w, j) => {
+            if (j === i) {
+              return `{\\rBoxWord}${w.word}{\\rDefault}`;
+            }
+            return w.word;
+          });
+
+          dialogues += `Dialogue: 0,${toASSTime(wStart)},${toASSTime(wEnd)},Default,,0,0,0,,${textParts.join(' ')}\n`;
+        }
       }
     }
   } else if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
@@ -495,6 +533,13 @@ function generateASS(words, options = {}) {
     }
   }
 
+  const userHighlightAss = highlightColor ? hexToAss(highlightColor, null) : null;
+  const boxColor = userHighlightAss || '&H004CDCFA';
+  const boxOutline = Math.max(4, Math.round(fontsize * 0.07));
+  const boxStyleHeader = (style === 'box-highlight' || style === 'badge')
+    ? `\nStyle: BoxWord,${fontname},${fontsize},&H00000000,&H00000000,${boxColor},&H00000000,${bold},${italic},0,0,100,100,0,0,3,${boxOutline},0,${alignment},10,10,${marginV},1`
+    : '';
+
   const ass = `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${videoWidth}
@@ -503,7 +548,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,${fontname},${fontsize},${primaryColour},${secondaryColour},${outlineColour},${backColour},${bold},${italic},${underline},0,100,100,0,0,${borderStyle},${outline},${shadow},${alignment},10,10,${marginV},1
+Style: Default,${fontname},${fontsize},${primaryColour},${secondaryColour},${outlineColour},${backColour},${bold},${italic},${underline},0,100,100,0,0,${borderStyle},${outline},${shadow},${alignment},10,10,${marginV},1${boxStyleHeader}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

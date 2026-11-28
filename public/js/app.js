@@ -949,6 +949,8 @@ $('s-gap-mode').onchange = () => rebuildTimeline();
 
 let highlightCustom = false;
 const PRESET_HIGHLIGHTS = {
+  'box-highlight': '#FADC4C',
+  badge: '#FADC4C',
   beast: '#FFFF00',
   hustle: '#22C55E',
   pupcaps: '#FFFF00',
@@ -1418,7 +1420,7 @@ function renderRealtimeCaption(offsetSec) {
   }
 
   const isUppercase = ['bold', 'bold-highlight', 'poppin', 'poppin-clean', 'beast', 'hustle', 'aarit', 'gaming-stream', 'simple-one-word'].includes(style);
-  const isHighlightStyle = ['bold-highlight', 'poppin', 'beast', 'hustle', 'pupcaps', 'podcast', 'aarit', 'gaming-stream'].includes(style);
+  const isHighlightStyle = ['bold-highlight', 'poppin', 'beast', 'hustle', 'pupcaps', 'podcast', 'aarit', 'gaming-stream', 'box-highlight', 'badge'].includes(style);
 
   const html = activeChunk.map((w, idx) => {
     let wordText = isUppercase ? w.word.toUpperCase() : w.word;
@@ -1429,7 +1431,16 @@ function renderRealtimeCaption(offsetSec) {
     let cls = `caption-word theme-${style}`;
     let colorRule = `color:${textColor} !important;`;
 
-    if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
+    if (style === 'box-highlight' || style === 'badge') {
+      cls = 'caption-word theme-box-highlight';
+      if (isAct) {
+        cls += ' word-active';
+        const bg = highlightColor || '#FADC4C';
+        colorRule = `background-color:${bg} !important;color:#000000 !important;-webkit-text-stroke:0px transparent !important;text-shadow:none !important;padding:2px 8px;border-radius:6px;display:inline-block;`;
+      } else {
+        colorRule = `color:${textColor} !important;`;
+      }
+    } else if (style === 'bold' || style === 'poppin-clean' || style === 'poppins-lower' || style === 'pop-lower') {
       cls = (style === 'poppins-lower' || style === 'pop-lower')
         ? 'caption-word theme-poppins-lower'
         : 'caption-word theme-bold';
