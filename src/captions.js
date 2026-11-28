@@ -408,17 +408,18 @@ function buildBoxHighlightDialogues(validLines, {
   const descPx = Math.abs(metrics.descender) * scale;
   const spaceW = metrics.measureTextUnits(' ') * scale;
 
-  const padX = Math.round(fontsize * 0.14);
+  // Fixed inter-word spacing + slightly inset horizontal pill padding so every word
+  // remains 100% stationary across the entire line while the pill glides word-to-word.
+  const padX = Math.round(fontsize * 0.095);
   const padTop = Math.round(fontsize * 0.085);
   const pillBottomBelowBase = Math.round(descPx * 0.56);
-  const edgeGap = Math.round(fontsize * 0.075);
+  const wordGap = Math.round(Math.max(spaceW * 1.15, fontsize * 0.22));
   const radius = Math.round(fontsize * 0.12);
   const lineHeight = Math.round(fontsize * 1.12);
 
   const centerX = Math.round(((position?.x ?? 50) / 100) * videoWidth);
   const bottomYBase = Math.min(videoHeight - 16, videoHeight - marginV);
   const maxLineWidth = Math.round(videoWidth * 0.88);
-  const pillReserve = padX * 2 + edgeGap * 2;
   const measureText = (str) => metrics.measureTextUnits(str) * scale;
 
   let out = '';
@@ -430,14 +431,14 @@ function buildBoxHighlightDialogues(validLines, {
       const chunkStart = chunk[0].startSec;
       const chunkEnd = chunk[chunk.length - 1].endSec;
 
-      // Wrap chunk deterministically into visual rows so active highlight never causes line reflow
+      // Wrap chunk deterministically into visual rows using locked word widths & fixed gap
       const rows = [];
       let curRow = [];
       let curRowW = 0;
       for (const w of chunk) {
         const ww = measureText(w.word);
-        const added = curRow.length === 0 ? ww : spaceW + ww;
-        if (curRow.length > 0 && curRowW + added + pillReserve > maxLineWidth) {
+        const added = curRow.length === 0 ? ww : wordGap + ww;
+        if (curRow.length > 0 && curRowW + added + padX * 2 > maxLineWidth) {
           rows.push(curRow);
           curRow = [w];
           curRowW = ww;
@@ -448,13 +449,33 @@ function buildBoxHighlightDialogues(validLines, {
       }
       if (curRow.length) rows.push(curRow);
 
+      const blockShift = Math.round(((rows.length - 1) * lineHeight) / 2);
+      const deepestRowY = Math.min(videoHeight - 16, bottomYBase + blockShift);
+
+      // Precompute locked static geometry for every word in every row once per chunk
+      const rowGeometries = rows.map((rWords, r) => {
+        const rowBottomY = Math.max(Math.round(capH + padTop + 10), deepestRowY - (rows.length - 1 - r) * lineHeight);
+        const widths = rWords.map(w => measureText(w.word));
+        const totalRowW = widths.reduce((sum, w) => sum + w, 0) + wordGap * Math.max(0, rWords.length - 1);
+        let cursorX = centerX - totalRowW / 2;
+        const wordBoxes = rWords.map((w, c) => {
+          const ww = widths[c];
+          const wordCenterX = Math.round(cursorX + ww / 2);
+          const pillW = Math.round(ww + padX * 2);
+          const pillLeft = Math.round(wordCenterX - pillW / 2);
+          cursorX += ww + wordGap;
+          return { word: w.word, wordCenterX, pillW, pillLeft };
+        });
+        const pillTop = Math.round(rowBottomY - descPx - capH - padTop);
+        const pillBot = Math.round(rowBottomY - descPx + pillBottomBelowBase);
+        const boxH = Math.max(8, pillBot - pillTop);
+        return { rowBottomY, pillTop, boxH, wordBoxes };
+      });
+
       const wordLocs = [];
       rows.forEach((rWords, rIdx) => {
         rWords.forEach((_, cIdx) => wordLocs.push({ rIdx, cIdx }));
       });
-
-      const blockShift = Math.round(((rows.length - 1) * lineHeight) / 2);
-      const deepestRowY = Math.min(videoHeight - 16, bottomYBase + blockShift);
 
       for (let i = 0; i < chunk.length; i++) {
         const wActive = chunk[i];
@@ -466,40 +487,17 @@ function buildBoxHighlightDialogues(validLines, {
         const tEnd = toASSTime(wEnd);
         const { rIdx: activeRowIdx, cIdx: activeColIdx } = wordLocs[i];
 
-        for (let r = 0; r < rows.length; r++) {
-          const rWords = rows[r];
-          const rowBottomY = Math.max(Math.round(capH + padTop + 10), deepestRowY - (rows.length - 1 - r) * lineHeight);
+        for (let r = 0; r < rowGeometries.length; r++) {
+          const { rowBottomY, pillTop, boxH, wordBoxes } = rowGeometries[r];
 
-          if (r !== activeRowIdx) {
-            const rowStr = rWords.map(w => w.word).join(' ');
-            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an2\\pos(${centerX},${rowBottomY})}${rowStr}\n`;
-            continue;
-          }
-
-          const leftText = rWords.slice(0, activeColIdx).map(w => w.word).join(' ');
-          const rightText = rWords.slice(activeColIdx + 1).map(w => w.word).join(' ');
-          const activeWordStr = rWords[activeColIdx].word;
-
-          const activeW = measureText(activeWordStr);
-          const boxW = Math.round(activeW + padX * 2);
-          const leftW = leftText ? (measureText(leftText) + edgeGap) : 0;
-          const rightW = rightText ? (measureText(rightText) + edgeGap) : 0;
-          const totalRowW = leftW + boxW + rightW;
-
-          const rowStartX = Math.round(centerX - totalRowW / 2);
-          const pillLeft = Math.round(rowStartX + leftW);
-          const pillCenterX = Math.round(pillLeft + boxW / 2);
-          const pillTop = Math.round(rowBottomY - descPx - capH - padTop);
-          const pillBot = Math.round(rowBottomY - descPx + pillBottomBelowBase);
-          const boxH = Math.max(8, pillBot - pillTop);
-
-          out += `Dialogue: 0,${tStart},${tEnd},PillDraw,,0,0,0,,{\\an7\\pos(${pillLeft},${pillTop})\\p1}${roundedRectPath(boxW, boxH, radius)}{\\p0}\n`;
-          if (leftText) {
-            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an3\\pos(${pillLeft - edgeGap},${rowBottomY})}${leftText}\n`;
-          }
-          out += `Dialogue: 1,${tStart},${tEnd},BoxText,,0,0,0,,{\\an2\\pos(${pillCenterX},${rowBottomY})}${activeWordStr}\n`;
-          if (rightText) {
-            out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an1\\pos(${pillLeft + boxW + edgeGap},${rowBottomY})}${rightText}\n`;
+          for (let c = 0; c < wordBoxes.length; c++) {
+            const wb = wordBoxes[c];
+            if (r === activeRowIdx && c === activeColIdx) {
+              out += `Dialogue: 0,${tStart},${tEnd},PillDraw,,0,0,0,,{\\an7\\pos(${wb.pillLeft},${pillTop})\\p1}${roundedRectPath(wb.pillW, boxH, radius)}{\\p0}\n`;
+              out += `Dialogue: 1,${tStart},${tEnd},BoxText,,0,0,0,,{\\an2\\pos(${wb.wordCenterX},${rowBottomY})}${wb.word}\n`;
+            } else {
+              out += `Dialogue: 1,${tStart},${tEnd},Default,,0,0,0,,{\\an2\\pos(${wb.wordCenterX},${rowBottomY})}${wb.word}\n`;
+            }
           }
         }
       }

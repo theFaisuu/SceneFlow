@@ -399,5 +399,5 @@ test('Box Highlight generates snug rounded vector PillDraw + centered BoxText wi
   assert.ok(boxAss.includes('Style: PillDraw,'), 'Should define PillDraw vector style');
   assert.ok(boxAss.includes('Style: BoxText,'), 'Should define BoxText style with zero outline');
   assert.ok(boxAss.includes('\\p1}') || boxAss.includes('\\p1'), 'Should emit ASS vector pill drawing');
-  assert.ok(boxAss.includes('\\an3\\pos(') && boxAss.includes('\\an2\\pos(') && boxAss.includes('\\an1\\pos('), 'Should align left, active pill word, and right text cleanly');
+  assert.ok(boxAss.includes('\\an7\\pos(') && boxAss.includes('\\an2\\pos('), 'Should position rounded pill and locked per-word anchors');
 });
