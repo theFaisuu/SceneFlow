@@ -135,8 +135,8 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
   const assYellow = '&H0000FFFF';
 
   // Calculate proportional font size to match web preview visual scale
-  // At videoHeight=1080, slider size 48px maps to ~99px (matching web preview ratio 20px / 380px)
-  const fontScale = (videoHeight || 1080) / 525;
+  // At videoHeight=1080 and slider default size=48, maps to 100px (exact 1:1 match with web preview)
+  const fontScale = (videoHeight || 1080) / 518;
   const scaledSize = Math.max(32, Math.round((size || 48) * fontScale));
 
   // Dynamic outline and shadow scaled with font size for high contrast and readability
@@ -145,8 +145,8 @@ function buildASSStyle(style, color, size, position, videoWidth = 1920, videoHei
 
   // Calculate vertical margin from bottom: position.y is % from top (default 80 = 20% from bottom)
   // Subtitle alignment is bottom-centered (Alignment: 2), so adjust by half-line height for exact centering
-  const bottomPct = Math.max(0.04, Math.min(0.92, (100 - (position?.y ?? 80)) / 100));
-  const marginV = Math.max(10, Math.round(bottomPct * (videoHeight || 1080) - (scaledSize * 0.35)));
+  const bottomCenter = ((100 - (position?.y ?? 80)) / 100) * (videoHeight || 1080);
+  const marginV = Math.max(10, Math.round(bottomCenter - (scaledSize * 0.325)));
 
   const styleMap = {
     none: null,
