@@ -55,10 +55,10 @@ function buildZoompan(motion, durationSec, w, h, speed, fps) {
   // High-precision closed-form expressions that eliminate recursion jumps, subpixel jitter, and shaking
   const motionFilters = {
     none:     `scale=${w}:${h},setsar=1`,
-    zoomIn:   `zoompan=z='1.0+${zoomRange}*(on/${frames})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
-    zoomOut:  `zoompan=z='1.0+${zoomRange}*(1.0-(on/${frames}))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
-    panLeft:  `zoompan=z='1.12':x='(iw-(iw/zoom))*(on/${frames})':y='ih/2-(ih/zoom/2)':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
-    panRight: `zoompan=z='1.12':x='(iw-(iw/zoom))*(1.0-(on/${frames}))':y='ih/2-(ih/zoom/2)':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
+    zoomIn:   `zoompan=z='1.0+${zoomRange}*(on/${frames})':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
+    zoomOut:  `zoompan=z='1.0+${zoomRange}*(1.0-(on/${frames}))':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
+    panLeft:  `zoompan=z='1.12':x='(iw-(iw/zoom))*(on/${frames})':y='(ih-ih/zoom)/2':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
+    panRight: `zoompan=z='1.12':x='(iw-(iw/zoom))*(1.0-(on/${frames}))':y='(ih-ih/zoom)/2':d=${frames}:s=${w}x${h}:fps=${fps},setsar=1`,
   };
 
   return motionFilters[motion] || motionFilters.none;
@@ -291,8 +291,8 @@ async function render(job, onProgress, jobId) {
         // Trim video input to clip duration
         args.push('-t', String(Math.max(0.1, clip.durationSec)), '-i', clip.path);
       } else {
-        // Loop image for its duration
-        args.push('-loop', '1', '-t', String(Math.max(0.1, clip.durationSec)), '-i', clip.path);
+        // Loop image for its duration at exact native fps to prevent 25->30 telecine judder
+        args.push('-framerate', String(fps), '-loop', '1', '-t', String(Math.max(0.1, clip.durationSec)), '-i', clip.path);
       }
     }
 
@@ -315,8 +315,12 @@ async function render(job, onProgress, jobId) {
       let f;
       if (motion !== 'none' && clip.type !== 'gap' && !isVideo) {
         const zoompanFilter = buildZoompan(motion, dur, w, h, motionSpeed, fps);
-        // 2x upscale eliminates integer sub-pixel rounding jitter so zoom & pan are completely smooth
-        const scaleFirst = buildScaleFilter(w * 2, h * 2, fitMode);
+        // High-precision canvas (at least 8K UHD: 7680x4320) eliminates
+        // integer sub-pixel rounding jitter so zoom in, zoom out, and pan animate
+        // with buttery smoothness without shaking
+        const scaleW = Math.max(w * 4, 7680);
+        const scaleH = Math.max(h * 4, 4320);
+        const scaleFirst = buildScaleFilter(scaleW, scaleH, fitMode);
         f = `[${i}:v]${scaleFirst},${zoompanFilter},setpts=PTS-STARTPTS,fps=${fps},trim=duration=${dur}[v${i}]`;
       } else if (clip.type === 'gap') {
         f = `[${i}:v]scale=${w}:${h},fps=${fps},trim=duration=${dur}[v${i}]`;
