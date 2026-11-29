@@ -17,7 +17,7 @@ async function loadImagesUI() {
 
 test('FREE_BULK_IMAGE_URL matches required Gemini share link', async () => {
   const { FREE_BULK_IMAGE_URL } = await loadImagesUI();
-  assert.equal(FREE_BULK_IMAGE_URL, 'https://share.gemini.google/VNn9CbEp1Nu6');
+  assert.equal(FREE_BULK_IMAGE_URL, 'https://share.gemini.google/3sKM51rqSIS5');
 });
 
 test('index.html renders clean streamlined Images page without removed banners or footer', () => {
@@ -27,7 +27,7 @@ test('index.html renders clean streamlined Images page without removed banners o
   assert.ok(html.includes('Make your images now with Free Bulk Generation'), 'Missing heading');
   assert.ok(html.includes('Open Free Bulk Generation'), 'Missing primary button');
   assert.ok(html.includes('Copy link'), 'Missing copy link button');
-  assert.ok(html.includes('href="https://share.gemini.google/VNn9CbEp1Nu6"'), 'Missing share.gemini.google link href');
+  assert.ok(html.includes('href="https://share.gemini.google/3sKM51rqSIS5"'), 'Missing share.gemini.google link href');
   assert.ok(html.includes('about 1,000+ a day, even with no credits'), 'Missing step 3 text');
 
   const start = html.indexOf('<div id="page-images"');
