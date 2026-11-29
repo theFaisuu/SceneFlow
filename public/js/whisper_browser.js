@@ -6,6 +6,11 @@
  * Runs 100% locally on the user's device (no server audio uploads needed).
  */
 
+import {
+  normalizeTextForLanguage,
+  normalizeWordsForLanguage,
+} from './script_normalizer.js';
+
 let transformersModule = null;
 
 async function getTransformers() {
@@ -670,12 +675,19 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
         }
       }
 
+      const normSegWords = normalizeWordsForLanguage(segWords, language);
+      const normSegText = normalizeTextForLanguage(text, language);
+      if (normSegWords !== segWords) {
+        // Replace words pushed for this chunk cleanly in `words`
+        words.splice(words.length - segWords.length, segWords.length, ...normSegWords);
+      }
+
       const segObj = {
         id: segIdx++,
         start: Math.round(start * 100) / 100,
         end: Math.round(end * 100) / 100,
-        text,
-        words: segWords
+        text: normSegText,
+        words: normSegWords
       };
       segments.push(segObj);
       if (onProgress) {
@@ -684,7 +696,7 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
             type: 'segment',
             segment: segObj,
             percent: 90,
-            text: `Generated: "${text.slice(0, 35)}..."`
+            text: `Generated: "${normSegText.slice(0, 35)}..."`
           });
         } catch {}
       }
@@ -693,7 +705,8 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
 
   // Fallback: If word chunks aren't returned, split transcript text evenly
   if (words.length === 0 && result.text) {
-    const rawWords = result.text.trim().split(/\s+/).filter(Boolean);
+    const normalizedFullText = normalizeTextForLanguage(result.text, language);
+    const rawWords = normalizedFullText.trim().split(/\s+/).filter(Boolean);
     const durPerWord = duration / Math.max(1, rawWords.length);
     rawWords.forEach((w, i) => {
       words.push({
@@ -713,6 +726,6 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
     languageName: getWhisperLanguageName(language),
     isAutoLanguage,
     duration: Math.round(duration * 100) / 100,
-    text: result.text
+    text: normalizeTextForLanguage(result.text, language)
   };
 }

@@ -512,3 +512,67 @@ test('splitTranscript supports Urdu, Arabic, Hindi, and CJK sentence punctuation
   assert.ok(res.blocks[0].caption.includes('یہ پہلا جملہ ہے۔'));
   assert.ok(res.blocks[1].caption.includes('دوسرا شروع۔'));
 });
+
+test('script_normalizer converts accidental Perso-Arabic output to Hindi Devanagari and vice versa while preserving timestamps', async () => {
+  const {
+    normalizeTextForLanguage,
+    normalizeWordsForLanguage,
+    normalizeTranscriptionPayload,
+  } = await import(
+    pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'script_normalizer.js')).href
+  );
+
+  assert.equal(
+    normalizeTextForLanguage('ہر سبہ ایک نئی امید لیکر آتی ہے', 'hi'),
+    'हर सुबह एक नई उम्मीद लेकर आती है'
+  );
+  assert.equal(
+    normalizeTextForLanguage('کیون کی پر کرتی خوب سورت ہے۔', 'hi'),
+    'क्योंकि प्रकृति खूबसूरत है।'
+  );
+  assert.equal(
+    normalizeTextForLanguage('हर सुबह एक नई उम्मीद लेकर आती है।', 'ur'),
+    'ہر صبح ایک نئی امید لے کر آتی ہے۔'
+  );
+  assert.equal(normalizeTextForLanguage('Hello world.', 'en'), 'Hello world.');
+
+  const payload = normalizeTranscriptionPayload(
+    {
+      type: 'segment',
+      language: 'hi',
+      segment: {
+        id: 1,
+        start: 0,
+        end: 2.5,
+        text: 'ہر سبہ کیون کی',
+        words: [
+          { word: 'ہر', start: 0.0, end: 0.5, probability: 0.9 },
+          { word: ' سبہ', start: 0.5, end: 1.0, probability: 0.9 },
+          { word: ' کیون', start: 1.0, end: 1.8, probability: 0.9 },
+          { word: ' کی', start: 1.8, end: 2.5, probability: 0.9 },
+        ],
+      },
+    },
+    'hi'
+  );
+
+  assert.equal(payload.segment.text, 'हर सुबह क्योंकि');
+  assert.deepEqual(
+    payload.segment.words.map((w) => [w.word, w.start, w.end]),
+    [
+      ['हर', 0.0, 0.5],
+      [' सुबह', 0.5, 1.0],
+      [' क्योंकि', 1.0, 2.5],
+    ]
+  );
+
+  // Explicit normalizeWordsForLanguage sanity check
+  const urWords = normalizeWordsForLanguage(
+    [
+      { word: 'सूरज', start: 0.0, end: 0.6 },
+      { word: ' की', start: 0.6, end: 1.0 },
+    ],
+    'ur'
+  );
+  assert.deepEqual(urWords.map((w) => w.word), ['سورج', ' کی']);
+});

@@ -10,7 +10,18 @@ const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { pathToFileURL } = require('url');
 const { getModelStatus } = require('./whisper_models');
+
+let cachedScriptNormalizer = null;
+async function getScriptNormalizer() {
+  if (!cachedScriptNormalizer) {
+    cachedScriptNormalizer = await import(
+      pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'script_normalizer.js')).href
+    );
+  }
+  return cachedScriptNormalizer;
+}
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const SCRIPT_PATH = path.join(PROJECT_ROOT, 'python', 'transcribe.py');
@@ -114,7 +125,11 @@ function checkWhisperEnv(forceRefresh = false) {
  * @param {Object} options - { model: 'fast'|'best', language: 'auto'|string }
  * @param {Function} onProgress - Progress callback ({ percent, processedSec, totalSec, etaSec })
  */
-function transcribeAudio(audioPath, options = {}, onProgress = null) {
+async function transcribeAudio(audioPath, options = {}, onProgress = null) {
+  const { normalizeTranscriptionPayload } = await getScriptNormalizer().catch(() => ({
+    normalizeTranscriptionPayload: (p) => p,
+  }));
+
   return new Promise((resolve, reject) => {
     const py = findPython();
     if (!py) {
@@ -124,6 +139,7 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
     const modelKey = options.model || 'fast';
     const modelFolder = modelKey === 'best' ? 'small' : 'base';
     const language = options.language || 'auto';
+    let resolvedLanguage = language;
 
     const args = [
       SCRIPT_PATH,
@@ -141,6 +157,20 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
     let stderrBuffer = '';
     let finalResult = null;
 
+    const handleParsedMsg = (rawMsg) => {
+      if (rawMsg.type === 'start' && resolvedLanguage === 'auto' && rawMsg.language) {
+        resolvedLanguage = rawMsg.language;
+      }
+      const msg = normalizeTranscriptionPayload(rawMsg, resolvedLanguage);
+      if ((msg.type === 'start' || msg.type === 'progress' || msg.type === 'segment' || msg.segment) && onProgress) {
+        onProgress(msg);
+      } else if (msg.type === 'done') {
+        finalResult = msg;
+      } else if (msg.type === 'error') {
+        reject(new Error(msg.message || 'Transcription failed'));
+      }
+    };
+
     proc.stdout.on('data', (data) => {
       stdoutBuffer += data.toString();
       const lines = stdoutBuffer.split('\n');
@@ -150,14 +180,7 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
         const trimmed = line.trim();
         if (!trimmed.startsWith('{')) continue;
         try {
-          const msg = JSON.parse(trimmed);
-          if ((msg.type === 'start' || msg.type === 'progress' || msg.type === 'segment' || msg.segment) && onProgress) {
-            onProgress(msg);
-          } else if (msg.type === 'done') {
-            finalResult = msg;
-          } else if (msg.type === 'error') {
-            reject(new Error(msg.message || 'Transcription failed'));
-          }
+          handleParsedMsg(JSON.parse(trimmed));
         } catch {}
       }
     });
@@ -169,7 +192,7 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
     proc.on('close', (code) => {
       if (stdoutBuffer.trim().startsWith('{')) {
         try {
-          const msg = JSON.parse(stdoutBuffer.trim());
+          const msg = normalizeTranscriptionPayload(JSON.parse(stdoutBuffer.trim()), resolvedLanguage);
           if (msg.type === 'done') finalResult = msg;
         } catch {}
       }
