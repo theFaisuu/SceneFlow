@@ -18,6 +18,10 @@ def parse_args():
     return parser.parse_args()
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args()
     audio_path = os.path.abspath(args.audio)
     
@@ -74,14 +78,15 @@ def main():
         sys.exit(3)
 
     try:
-        lang = None if args.language == "auto" else args.language
+        lang = None if (not args.language or args.language == "auto") else args.language
         segments, info = model.transcribe(
             audio_path,
             beam_size=5,
             word_timestamps=True,
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=500),
-            language=lang
+            language=lang,
+            task="transcribe"
         )
 
         total_duration = info.duration or 0
@@ -164,7 +169,7 @@ def main():
             with open(args.output, "w", encoding="utf-8") as f:
                 json.dump(result, f, ensure_ascii=False, indent=2)
 
-        print(json.dumps(result, ensure_ascii=False), flush=True)
+        print(json.dumps(result), flush=True)
 
     except Exception as e:
         print(json.dumps({

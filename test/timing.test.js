@@ -368,10 +368,10 @@ test('Timing page HTML and scripts reflect streamlined UI, Paste Script, full wa
   const timingUiJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'timing_ui.js'), 'utf8');
   assert.ok(timingUiJs.includes('rule-from bg-[#0B0F14] text-[#E8EEF4]'), 'Expected dark styling on Custom rule inputs');
   assert.ok(timingUiJs.includes('rule-mode bg-[#0B0F14] text-[#E8EEF4]'), 'Expected dark styling on Custom rule select');
-  assert.ok(timingHtml.includes('id="btn-send-to-prompts"'), 'Expected #btn-send-to-prompts button in Timing results');
-  assert.ok(timingHtml.includes('Send to Prompts &rarr;'), 'Expected "Send to Prompts" label in Timing results');
+  assert.equal(timingHtml.includes('id="btn-send-to-prompts"'), false, 'Timing results should no longer render #btn-send-to-prompts button');
+  assert.equal(timingHtml.includes('Send to Prompts'), false, 'Timing results should no longer show Send to Prompts');
   assert.equal(timingHtml.includes('Send to Studio'), false, 'Timing results should no longer show Send to Studio');
-  assert.ok(timingUiJs.includes('function sendToPrompts('), 'Expected sendToPrompts handler in timing_ui.js');
+  assert.equal(timingUiJs.includes('function sendToPrompts('), false, 'timing_ui.js should no longer define sendToPrompts');
   assert.ok(timingUiJs.includes('<span id="sp-dl-mb" class="hidden"></span>'), 'Expected #sp-dl-mb hidden while Preparing');
 });
 
@@ -425,4 +425,90 @@ test('formatModelLoadProgress omits MB while Preparing and shows MB only while D
   });
   assert.equal(dlRes.isDownloading, true);
   assert.equal(dlRes.text, 'Downloading Fast AI model: 12.5 / 145 MB (9%)');
+});
+
+test('Whisper language selector includes Auto plus all 99 supported Whisper languages', async () => {
+  const { WHISPER_LANGUAGES, getWhisperLanguageName } = await import(
+    pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'whisper_browser.js')).href
+  );
+
+  const codes = Object.keys(WHISPER_LANGUAGES);
+  assert.equal(codes.length, 99, `Expected all 99 Whisper languages, got ${codes.length}`);
+  assert.equal(getWhisperLanguageName('ur'), 'Urdu');
+  assert.equal(getWhisperLanguageName('ar'), 'Arabic');
+  assert.equal(getWhisperLanguageName('hi'), 'Hindi');
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const selStart = html.indexOf('<select id="sp-language"');
+  const selEnd = html.indexOf('</select>', selStart);
+  assert.ok(selStart > 0 && selEnd > selStart, 'Expected #sp-language select bounds');
+  const selectHtml = html.slice(selStart, selEnd);
+
+  assert.ok(selectHtml.includes('<option value="auto" selected>Auto</option>'), 'Expected Auto default option');
+  assert.equal(selectHtml.includes('<optgroup'), false, 'Language dropdown should be one unified list without optgroup sections');
+  assert.ok(selectHtml.trim().startsWith('<select id="sp-language"'), 'Expected select header');
+  const firstOptIdx = selectHtml.indexOf('<option ');
+  assert.ok(selectHtml.slice(firstOptIdx).startsWith('<option value="auto" selected>Auto</option>'), 'Expected Auto to be the very first option');
+  for (const code of codes) {
+    assert.ok(selectHtml.includes(`value="${code}"`), `Missing Whisper language option in #sp-language: ${code}`);
+  }
+});
+
+test('detectWhisperLanguage auto-detects spoken language token and Python/Node transcribe uses UTF-8 + task=transcribe', async () => {
+  const { detectWhisperLanguage } = await import(
+    pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'whisper_browser.js')).href
+  );
+
+  // Mock multilingual transcriber predicting <|ur|> (50290)
+  const fakeAudio = new Float32Array(16000 * 2).fill(0.1);
+  let capturedLogitsMasked = false;
+  const mockTranscriber = {
+    processor: async () => ({ input_features: 'mock_features' }),
+    model: {
+      generation_config: {
+        is_multilingual: true,
+        decoder_start_token_id: 50258,
+        lang_to_id: { '<|en|>': 50259, '<|ur|>': 50290, '<|ar|>': 50272, '<|hi|>': 50276 }
+      },
+      generate: async ({ decoder_input_ids, max_new_tokens, logits_processor }) => {
+        assert.deepEqual(decoder_input_ids, [[50258]]);
+        assert.equal(max_new_tokens, 1);
+        const logits = [{ data: new Float32Array(50300).fill(5.0) }];
+        logits_processor[0]([[50258]], logits);
+        // Non-language token 100 must be masked to -Infinity while 50290 remains untouched
+        capturedLogitsMasked = (logits[0].data[100] === -Infinity && logits[0].data[50290] === 5.0);
+        return [[50258, 50290]];
+      }
+    }
+  };
+
+  const detected = await detectWhisperLanguage(mockTranscriber, fakeAudio);
+  assert.equal(capturedLogitsMasked, true, 'Logits processor must restrict prediction solely to Whisper language tokens');
+  assert.equal(detected, 'ur', 'Should resolve predicted token ID 50290 to Urdu (ur)');
+
+  const pyScript = fs.readFileSync(path.join(__dirname, '..', 'python', 'transcribe.py'), 'utf8');
+  assert.ok(pyScript.includes('task="transcribe"'), 'python/transcribe.py must pass task="transcribe" explicitly so output stays in selected/detected language');
+  assert.ok(pyScript.includes('sys.stdout.reconfigure(encoding="utf-8"'), 'python/transcribe.py must reconfigure stdout to UTF-8 to avoid Windows charmap crashes');
+
+  const transcriberJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'transcriber.js'), 'utf8');
+  assert.ok(transcriberJs.includes("PYTHONIOENCODING: 'utf-8'") && transcriberJs.includes("PYTHONUTF8: '1'"), 'src/transcriber.js must enforce UTF-8 stdio when spawning Python');
+});
+
+test('splitTranscript supports Urdu, Arabic, Hindi, and CJK sentence punctuation', () => {
+  const urduWords = [
+    { word: 'یہ', start: 0.0, end: 0.5 },
+    { word: 'پہلا', start: 0.5, end: 1.0 },
+    { word: 'جملہ', start: 1.0, end: 1.8 },
+    { word: 'ہے۔', start: 1.8, end: 2.3 },
+    { word: 'دوسرا', start: 2.3, end: 3.0 },
+    { word: 'شروع۔', start: 3.0, end: 3.8 }
+  ];
+  const res = splitTranscript(urduWords, 4, {
+    mode: 'sentences',
+    minSentenceBlockSec: 2,
+    maxSentenceBlockSec: 6
+  });
+  assert.equal(res.blocks.length, 2, 'Should split Urdu script cleanly at Arabic full stop (۔)');
+  assert.ok(res.blocks[0].caption.includes('یہ پہلا جملہ ہے۔'));
+  assert.ok(res.blocks[1].caption.includes('دوسرا شروع۔'));
 });

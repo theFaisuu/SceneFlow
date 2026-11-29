@@ -306,8 +306,8 @@ function generateFixedCuts(interval, totalSec, words, avoidCut, pauseThreshold) 
       const nearby = words.filter(w => Math.abs(w.end - cur) <= 1.0 || Math.abs(w.start - cur) <= 1.0);
       let bestNudge = null;
       for (const w of nearby) {
-        // Check sentence end
-        const isPunct = /[.!?]$/.test(w.word.trim());
+        // Check sentence end (supports English, Urdu/Arabic, Hindi, and CJK punctuation)
+        const isPunct = /[.!?۔؟।。！？]$/.test(w.word.trim());
         if (isPunct) {
           bestNudge = Math.round(w.end);
           break;
@@ -356,7 +356,7 @@ function generateSentenceCuts(words, totalSec, pauseThreshold, minSec, maxSec) {
     const w = words[i];
     curFragment.push(w);
     const text = w.word.trim();
-    const isSentencePunct = /[.!?]$/.test(text);
+    const isSentencePunct = /[.!?۔؟।。！？]$/.test(text);
     const hasNext = i < words.length - 1;
     const isLongPause = hasNext && (words[i + 1].start - w.end >= pauseThreshold);
 
@@ -417,7 +417,7 @@ function findBestSplitPoint(words, startSec, endSec) {
   let minDiff = Infinity;
 
   for (const w of inRange) {
-    const hasComma = /[,;]$/.test(w.word.trim());
+    const hasComma = /[,;،؛、]$/.test(w.word.trim());
     const diff = Math.abs(w.end - mid);
     if (hasComma && diff < minDiff) {
       minDiff = diff;

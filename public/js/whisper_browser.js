@@ -266,12 +266,193 @@ export async function decodeAudioToMono(fileOrBlob) {
   };
 }
 
+export const WHISPER_LANGUAGES = {
+  en: 'English',
+  es: 'Spanish',
+  de: 'German',
+  fr: 'French',
+  it: 'Italian',
+  pt: 'Portuguese',
+  ru: 'Russian',
+  zh: 'Chinese',
+  ja: 'Japanese',
+  ko: 'Korean',
+  ar: 'Arabic',
+  hi: 'Hindi',
+  ur: 'Urdu',
+  tr: 'Turkish',
+  af: 'Afrikaans',
+  sq: 'Albanian',
+  am: 'Amharic',
+  hy: 'Armenian',
+  as: 'Assamese',
+  az: 'Azerbaijani',
+  ba: 'Bashkir',
+  eu: 'Basque',
+  be: 'Belarusian',
+  bn: 'Bengali',
+  bs: 'Bosnian',
+  br: 'Breton',
+  bg: 'Bulgarian',
+  ca: 'Catalan',
+  hr: 'Croatian',
+  cs: 'Czech',
+  da: 'Danish',
+  nl: 'Dutch',
+  et: 'Estonian',
+  fo: 'Faroese',
+  fi: 'Finnish',
+  gl: 'Galician',
+  ka: 'Georgian',
+  el: 'Greek',
+  gu: 'Gujarati',
+  ht: 'Haitian Creole',
+  ha: 'Hausa',
+  haw: 'Hawaiian',
+  he: 'Hebrew',
+  hu: 'Hungarian',
+  is: 'Icelandic',
+  id: 'Indonesian',
+  jw: 'Javanese',
+  kn: 'Kannada',
+  kk: 'Kazakh',
+  km: 'Khmer',
+  lo: 'Lao',
+  la: 'Latin',
+  lv: 'Latvian',
+  ln: 'Lingala',
+  lt: 'Lithuanian',
+  lb: 'Luxembourgish',
+  mk: 'Macedonian',
+  mg: 'Malagasy',
+  ms: 'Malay',
+  ml: 'Malayalam',
+  mt: 'Maltese',
+  mi: 'Maori',
+  mr: 'Marathi',
+  mn: 'Mongolian',
+  my: 'Myanmar',
+  ne: 'Nepali',
+  no: 'Norwegian',
+  nn: 'Nynorsk',
+  oc: 'Occitan',
+  ps: 'Pashto',
+  fa: 'Persian',
+  pl: 'Polish',
+  pa: 'Punjabi',
+  ro: 'Romanian',
+  sa: 'Sanskrit',
+  sr: 'Serbian',
+  sn: 'Shona',
+  sd: 'Sindhi',
+  si: 'Sinhala',
+  sk: 'Slovak',
+  sl: 'Slovenian',
+  so: 'Somali',
+  su: 'Sundanese',
+  sw: 'Swahili',
+  sv: 'Swedish',
+  tl: 'Tagalog',
+  tg: 'Tajik',
+  ta: 'Tamil',
+  tt: 'Tatar',
+  te: 'Telugu',
+  th: 'Thai',
+  bo: 'Tibetan',
+  tk: 'Turkmen',
+  uk: 'Ukrainian',
+  uz: 'Uzbek',
+  vi: 'Vietnamese',
+  cy: 'Welsh',
+  yi: 'Yiddish',
+  yo: 'Yoruba'
+};
+
+export function getWhisperLanguageName(code) {
+  const clean = String(code || '').trim().toLowerCase();
+  return WHISPER_LANGUAGES[clean] || clean.toUpperCase() || 'Unknown';
+}
+
+/**
+ * Automatically detect the spoken language of audioData using Whisper's first-step language token logits.
+ * Prevents Transformers.js v3 from silently defaulting null language to 'en'.
+ */
+export async function detectWhisperLanguage(transcriber, audioData) {
+  try {
+    const model = transcriber?.model;
+    const processor = transcriber?.processor;
+    const genCfg = model?.generation_config;
+    if (!model || !processor || !genCfg?.is_multilingual || !genCfg?.lang_to_id) {
+      return 'en';
+    }
+
+    const sampleRate = processor?.feature_extractor?.config?.sampling_rate || 16000;
+    const maxSamples = sampleRate * 30;
+
+    // Skip leading silence so language detection evaluates actual speech
+    let startIdx = 0;
+    if (audioData.length > maxSamples) {
+      for (let i = 0; i < audioData.length; i += 400) {
+        if (Math.abs(audioData[i]) > 0.015) {
+          startIdx = Math.max(0, i - Math.floor(sampleRate * 0.5));
+          break;
+        }
+      }
+    }
+
+    const endIdx = Math.min(audioData.length, startIdx + maxSamples);
+    const sampleSlice = audioData.subarray(startIdx, endIdx);
+    const { input_features } = await processor(sampleSlice);
+
+    const idToLang = new Map();
+    const allowedLangIds = new Set();
+    for (const [tok, id] of Object.entries(genCfg.lang_to_id)) {
+      const code = tok.replace(/^<\||\|>$/g, '');
+      const numId = Number(id);
+      idToLang.set(numId, code);
+      allowedLangIds.add(numId);
+    }
+
+    const startId = genCfg.decoder_start_token_id ?? 50258;
+    const langOnlyLogitsProcessor = (inputIds, logitsTensor) => {
+      const data = logitsTensor[0]?.data;
+      if (data) {
+        for (let k = 0; k < data.length; k++) {
+          if (!allowedLangIds.has(k)) data[k] = -Infinity;
+        }
+      }
+      return logitsTensor;
+    };
+
+    const out = await model.generate({
+      inputs: input_features,
+      decoder_input_ids: [[startId]],
+      max_new_tokens: 1,
+      return_timestamps: false,
+      return_token_timestamps: false,
+      logits_processor: [langOnlyLogitsProcessor]
+    });
+
+    const seq = Array.isArray(out)
+      ? (Array.isArray(out[0]) ? out[0] : out)
+      : (out?.sequences ? out.sequences.tolist()[0] : out?.tolist?.()[0]);
+    const predictedId = Number(Array.isArray(seq) ? seq[seq.length - 1] : NaN);
+    return idToLang.get(predictedId) || 'en';
+  } catch (err) {
+    console.warn('Whisper auto language detection fallback to en:', err);
+    return 'en';
+  }
+}
+
 /**
  * Transcribe an audio file client-side in the user's browser.
  */
 export async function transcribeInBrowser(audioFile, options = {}, onProgress = null) {
   const modelKey = options.model || 'fast';
-  const language = options.language && options.language !== 'auto' ? options.language : null;
+  const requestedLanguage = (options.language && options.language !== 'auto')
+    ? String(options.language).trim().toLowerCase()
+    : null;
+  const isAutoLanguage = !requestedLanguage;
 
   if (onProgress) {
     onProgress({
@@ -322,6 +503,39 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
     }
   });
 
+  // Resolve spoken language: auto-detect from audio when Auto is selected, otherwise strictly honor user choice
+  let language = requestedLanguage;
+  if (isAutoLanguage) {
+    if (onProgress) {
+      onProgress({
+        type: 'progress',
+        status: 'detecting_language',
+        percent: 25,
+        processedSec: 0,
+        totalSec: Math.round(duration),
+        text: 'Detecting spoken language in audio...'
+      });
+    }
+    language = await detectWhisperLanguage(transcriber, audioData);
+  }
+
+  const langLabel = getWhisperLanguageName(language);
+
+  if (onProgress && language) {
+    onProgress({
+      type: 'language_detected',
+      language,
+      languageName: langLabel,
+      isAuto: isAutoLanguage,
+      percent: 28,
+      processedSec: 0,
+      totalSec: Math.round(duration),
+      text: isAutoLanguage
+        ? `Detected language: ${langLabel} — transcribing...`
+        : `Transcribing in ${langLabel}...`
+    });
+  }
+
   if (onProgress) {
     onProgress({
       type: 'progress',
@@ -329,7 +543,7 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
       percent: 30,
       processedSec: Math.round(duration * 0.3),
       totalSec: Math.round(duration),
-      text: 'Transcribing voiceover audio...'
+      text: `Transcribing voiceover audio (${langLabel})...`
     });
   }
 
@@ -363,6 +577,9 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
         dtype: 'q8'
       });
       activePipeline = wasmTranscriber;
+      if (isAutoLanguage && !language) {
+        language = await detectWhisperLanguage(wasmTranscriber, audioData);
+      }
       result = await wasmTranscriber(audioData, {
         return_timestamps: 'word',
         chunk_length_s: 30,
@@ -492,6 +709,9 @@ export async function transcribeInBrowser(audioFile, options = {}, onProgress = 
     ok: true,
     words,
     segments,
+    language,
+    languageName: getWhisperLanguageName(language),
+    isAutoLanguage,
     duration: Math.round(duration * 100) / 100,
     text: result.text
   };

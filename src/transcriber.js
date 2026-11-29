@@ -133,7 +133,10 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
       '--language', language
     ];
 
-    const proc = spawn(py, args, { cwd: PROJECT_ROOT });
+    const proc = spawn(py, args, {
+      cwd: PROJECT_ROOT,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    });
     let stdoutBuffer = '';
     let stderrBuffer = '';
     let finalResult = null;
@@ -148,7 +151,7 @@ function transcribeAudio(audioPath, options = {}, onProgress = null) {
         if (!trimmed.startsWith('{')) continue;
         try {
           const msg = JSON.parse(trimmed);
-          if ((msg.type === 'progress' || msg.type === 'segment' || msg.segment) && onProgress) {
+          if ((msg.type === 'start' || msg.type === 'progress' || msg.type === 'segment' || msg.segment) && onProgress) {
             onProgress(msg);
           } else if (msg.type === 'done') {
             finalResult = msg;

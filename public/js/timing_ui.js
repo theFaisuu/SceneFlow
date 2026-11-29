@@ -20,7 +20,8 @@ import {
   checkDeviceSupport,
   checkClientModelCached,
   loadWhisperModel,
-  transcribeInBrowser
+  transcribeInBrowser,
+  getWhisperLanguageName
 } from './whisper_browser.js';
 
 // State for Timing engine
@@ -262,9 +263,35 @@ function bindModelControls() {
 
   const langSelect = $('sp-language');
   if (langSelect) {
+    splitterState.language = langSelect.value || 'auto';
     langSelect.onchange = (e) => {
       splitterState.language = e.target.value;
+      if (e.target.value !== 'auto') {
+        resetAutoLanguageLabel();
+      }
     };
+  }
+}
+
+function resetAutoLanguageLabel() {
+  const autoOpt = $('sp-language')?.querySelector('option[value="auto"]');
+  if (autoOpt) autoOpt.textContent = 'Auto';
+}
+
+function updateDetectedLanguageUI(langCode, isAuto = false) {
+  if (!langCode) return;
+  const code = String(langCode).trim().toLowerCase();
+  const name = getWhisperLanguageName(code);
+  const badge = $('sp-detected-lang');
+  if (badge) {
+    badge.textContent = isAuto
+      ? `${code.toUpperCase()} • ${name} (auto)`
+      : `${code.toUpperCase()} • ${name}`;
+    badge.classList.remove('hidden');
+  }
+  if (isAuto) {
+    const autoOpt = $('sp-language')?.querySelector('option[value="auto"]');
+    if (autoOpt) autoOpt.textContent = `Auto (Detected: ${name})`;
   }
 }
 
@@ -811,6 +838,8 @@ function clearTimingAudio() {
   splitterState.audioFile = null;
   splitterState.audioPath = null;
   splitterState.audioDuration = 0;
+  if ($('sp-detected-lang')) $('sp-detected-lang').classList.add('hidden');
+  resetAutoLanguageLabel();
   if ($('sp-audio-player-wrap')) $('sp-audio-player-wrap').classList.add('hidden');
   if ($('sp-audio-dropzone')) $('sp-audio-dropzone').classList.remove('hidden');
   if ($('sp-waveform-bars')) $('sp-waveform-bars').innerHTML = '';
@@ -969,6 +998,7 @@ function bindActionButtons() {
       if ($('sp-results-card')) $('sp-results-card').classList.add('hidden');
       if ($('sp-progress-card')) $('sp-progress-card').classList.add('hidden');
       if ($('sp-detected-lang')) $('sp-detected-lang').classList.add('hidden');
+      resetAutoLanguageLabel();
       if ($('sp-script-text')) $('sp-script-text').value = '';
       if ($('sp-script-status')) $('sp-script-status').textContent = '';
       clearTimingAudio();
@@ -1062,6 +1092,11 @@ async function runTranscription() {
   }
 
   const modelKey = splitterState.model || 'fast';
+  const activeLanguage = $('sp-language')?.value || splitterState.language || 'auto';
+  splitterState.language = activeLanguage;
+  const isAutoMode = activeLanguage === 'auto';
+  if (isAutoMode) resetAutoLanguageLabel();
+
   const isWebDeployment = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
   const isServerReady = Boolean(splitterState.whisperEnv?.ready);
   const isServerModelReady = Boolean(isServerReady && splitterState.modelsStatus?.[modelKey]?.downloaded);
@@ -1074,11 +1109,14 @@ async function runTranscription() {
       progText.textContent = 'Preparing SceneFlow AI engine...';
       const clientResult = await transcribeInBrowser(
         splitterState.audioFile,
-        { model: modelKey, language: splitterState.language },
+        { model: modelKey, language: activeLanguage },
         (p) => {
           if (p.percent !== undefined) {
             progBar.style.width = `${p.percent}%`;
             progPct.textContent = `${p.percent}%`;
+          }
+          if (p.type === 'language_detected' && p.language) {
+            updateDetectedLanguageUI(p.language, p.isAuto);
           }
           if (p.text) progText.textContent = sanitizeProgressText(p.text);
           if (p.processedSec !== undefined && p.totalSec) {
@@ -1102,6 +1140,9 @@ async function runTranscription() {
           progCard.classList.add('hidden');
           splitterState.words = clientResult.words;
           if (clientResult.duration) splitterState.audioDuration = clientResult.duration;
+          if (clientResult.language) {
+            updateDetectedLanguageUI(clientResult.language, isAutoMode);
+          }
           if (modelKey === 'best') splitterState.bestCached = true;
           else splitterState.fastCached = true;
           renderModelStatusCard();
@@ -1161,7 +1202,7 @@ async function runTranscription() {
         audioPath: splitterState.audioPath,
         fileName: splitterState.audioFileName || splitterState.audioFile?.name,
         model: splitterState.model,
-        language: splitterState.language
+        language: activeLanguage
       })
     }).then(r => r.json());
 
@@ -1176,7 +1217,9 @@ async function runTranscription() {
     es.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'progress' || msg.type === 'segment') {
+        if (msg.type === 'start' && msg.language) {
+          updateDetectedLanguageUI(msg.language, isAutoMode);
+        } else if (msg.type === 'progress' || msg.type === 'segment') {
           const pct = Math.min(100, Math.max(0, msg.percent || 0));
           progBar.style.width = `${pct}%`;
           progPct.textContent = `${pct}%`;
@@ -1197,8 +1240,7 @@ async function runTranscription() {
             splitterState.words = msg.words || [];
             if (msg.duration) splitterState.audioDuration = msg.duration;
             if (msg.language) {
-              $('sp-detected-lang').textContent = `${msg.language.toUpperCase()} (auto)`;
-              $('sp-detected-lang').classList.remove('hidden');
+              updateDetectedLanguageUI(msg.language, isAutoMode);
             }
             executeSplitting();
           }, 350);
@@ -1393,14 +1435,6 @@ function bindExports() {
     });
   }
 
-  // Send to Prompts
-  const btnSend = $('btn-send-to-prompts') || $('btn-send-to-studio') || $('btn-send-to-frame-hunter');
-  if (btnSend) {
-    btnSend.onclick = () => {
-      sendToPrompts();
-    };
-  }
-
   // Project Save & Reopen
   const btnSaveProj = $('btn-save-project');
   if (btnSaveProj) {
@@ -1469,45 +1503,6 @@ async function triggerExportDownload(format) {
   } catch (err) {
     alert(`Export failed: ${err.message}`);
   }
-}
-
-/**
- * Hand-off: Send timestamped captions to Prompts (and pre-sync Studio captions & voiceover)
- */
-function sendToPrompts() {
-  const captionsTxt = exportCaptionsTxt(splitterState.blocks);
-
-  // 1. Fill Prompts' captions textarea
-  const promptsInput = $('pr-captions-input');
-  if (promptsInput) {
-    promptsInput.value = captionsTxt;
-    promptsInput.dispatchEvent(new Event('input', { bubbles: true }));
-    promptsInput.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  // 2. Also pre-fill Studio captions & voiceover in background for later video assembly
-  const captionInput = $('caption-text') || $('caption-script');
-  if (captionInput) {
-    captionInput.value = captionsTxt;
-    captionInput.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  const setVoiceover = window.setStudioVoiceoverFile || window.setFrameHunterVoiceoverFile;
-  if (splitterState.audioFile && setVoiceover) {
-    setVoiceover(splitterState.audioFile);
-  }
-
-  // 3. Switch nav tab to Prompts
-  const navPrompts = $('nav-btn-prompts');
-  if (navPrompts) {
-    navPrompts.click();
-  } else if (typeof window.switchToTab === 'function') {
-    window.switchToTab('prompts');
-  }
-
-  // 4. Notify and scroll smoothly to Prompts captions input
-  showToast('✓ Captions sent to Prompts!');
-  if (promptsInput) promptsInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function showToast(msg) {
