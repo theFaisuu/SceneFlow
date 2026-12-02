@@ -1812,7 +1812,7 @@ function downloadFile(filename, content, mimeType = 'text/plain') {
   URL.revokeObjectURL(url);
 }
 
-export const GEMINI_PROMPT_STUDIO_URL = 'https://share.gemini.google/r7zlw6TQR2vO';
+export const GEMINI_PROMPT_STUDIO_URL = 'https://share.gemini.google/3sKM51rqSIS5';
 
 function initGeminiPromptStudioUI() {
   const copyLinkBtn = $('pr-btn-copy-gemini-link');

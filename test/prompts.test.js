@@ -684,4 +684,14 @@ test('index.html renders Copy Prompts split button and custom range dropdown men
   assert.ok(html.includes('id="pr-btn-copy-range-exec"'), 'Should contain #pr-btn-copy-range-exec');
   assert.ok(html.includes('1-10 (Video)'), 'Should contain 1-10 (Video) quick preset pill');
   assert.ok(html.includes('11-End (Images)'), 'Should contain 11-End (Images) quick preset pill');
+  assert.ok(
+    html.includes('id="pr-btn-open-gemini-studio" href="https://share.gemini.google/3sKM51rqSIS5"'),
+    'Should link #pr-btn-open-gemini-studio to https://share.gemini.google/3sKM51rqSIS5'
+  );
+
+  const promptsUiJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'prompts_ui.js'), 'utf8');
+  assert.ok(
+    promptsUiJs.includes("export const GEMINI_PROMPT_STUDIO_URL = 'https://share.gemini.google/3sKM51rqSIS5';"),
+    'prompts_ui.js GEMINI_PROMPT_STUDIO_URL should match https://share.gemini.google/3sKM51rqSIS5'
+  );
 });

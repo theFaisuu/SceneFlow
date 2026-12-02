@@ -2,7 +2,7 @@
  * images_ui.js — UI Controller for SceneFlow Images (Free Bulk Generation)
  */
 
-export const FREE_BULK_IMAGE_URL = 'https://share.gemini.google/3sKM51rqSIS5';
+export const FREE_BULK_IMAGE_URL = 'https://share.gemini.google/VNn9CbEp1Nu6';
 
 const $ = (id) => document.getElementById(id);
 
